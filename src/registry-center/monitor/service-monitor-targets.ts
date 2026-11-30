@@ -1,26 +1,11 @@
-import { BlockList, isIP } from 'node:net';
+import { isIP } from 'node:net';
 import { ProjectException } from '@nest-cloud/sdk';
 import type { ServiceMonitorTarget } from './service-monitor.types';
 
 export class ServiceMonitorTargets {
-  private readonly hosts = new Set<string>();
-  private readonly subnets = new BlockList();
   readonly fixed: ServiceMonitorTarget[];
 
-  constructor(trustedHosts: string, staticTargets: string) {
-    for (const item of this.entries(trustedHosts)) {
-      const [address, prefix] = item.split('/');
-      if (prefix === undefined) {
-        this.hosts.add(ServiceMonitorTargets.normalizeHost(address));
-        continue;
-      }
-      const family = isIP(address);
-      if (!family || !/^\d+$/.test(prefix) || Number(prefix) > (family === 4 ? 32 : 128)) {
-        throw new ProjectException('ServiceMonitorTrustedHosts 包含无效的网段');
-      }
-      this.subnets.addSubnet(address, Number(prefix), family === 4 ? 'ipv4' : 'ipv6');
-    }
-
+  constructor(staticTargets: string) {
     this.fixed = this.entries(staticTargets).map((item) => {
       const delimiter = item.indexOf('=');
       const name = item.slice(0, delimiter).trim();
@@ -46,19 +31,6 @@ export class ServiceMonitorTargets {
         scheme: url.protocol,
       };
     });
-  }
-
-  contains(host: string): boolean {
-    try {
-      const normalized = ServiceMonitorTargets.normalizeHost(host);
-      const family = isIP(normalized);
-      return (
-        this.hosts.has(normalized) ||
-        (family !== 0 && this.subnets.check(normalized, family === 4 ? 'ipv4' : 'ipv6'))
-      );
-    } catch {
-      return false;
-    }
   }
 
   static origin(target: ServiceMonitorTarget): URL {
