@@ -1,11 +1,19 @@
-import type { ServiceInstance } from '@nest-cloud/sdk';
+import type { ServiceInstance as SdkServiceInstance } from '@nest-cloud/sdk';
 
-export type { ServiceInstance };
+export interface ServiceInstance extends SdkServiceInstance {
+  weight?: number;
+}
 
 /** 租约时间由存储层在注册或续约时生成。 */
 export type RegistryRegistration = Omit<
   RegistryInstance,
-  'lastHeartbeat' | 'disabled' | 'heartbeatSuccessStreak' | 'availabilityUpdatedAt'
+  | 'lastHeartbeat'
+  | 'disabled'
+  | 'heartbeatSuccessStreak'
+  | 'availabilityUpdatedAt'
+  | 'leaseId'
+  | 'weight'
+  | 'weightUpdatedAt'
 >;
 
 export interface RegistryInstance extends ServiceInstance {
@@ -15,6 +23,9 @@ export interface RegistryInstance extends ServiceInstance {
   disabled?: true;
   /** 最近一次流量开关变更的时间，用于多个中心回切时合并相反的操作。 */
   availabilityUpdatedAt?: number;
+  /** 实例 ID 可复用，权重命令还要匹配其租约代次。 */
+  leaseId?: string;
+  weightUpdatedAt?: number;
 }
 
 export type RecoveryLease =
@@ -24,9 +35,24 @@ export type RecoveryLease =
       instance: RegistryInstance;
       registeredAt?: number;
       availabilityChanged: boolean;
+      recreatedLease?: boolean;
     };
 
-export type MemoryLeaseChange = 'register' | 'heartbeat' | 'availability' | 'unregister' | 'expire';
+export type MemoryLeaseChange =
+  | 'register'
+  | 'heartbeat'
+  | 'availability'
+  | 'weight'
+  | 'unregister'
+  | 'expire';
+
+export interface RegistryWeightChange {
+  id: string;
+  leaseId: string;
+  weight: number;
+}
+
+export type RegistryWeightResult = RegistryInstance | 'missing' | 'stale-lease';
 
 export type RegistryInstanceHealth = 'healthy' | 'warning' | 'critical';
 
@@ -34,6 +60,8 @@ export type RegistryServiceHealth = RegistryInstanceHealth | 'unavailable';
 
 export interface RegistryInstanceSummary extends RegistryInstance {
   health: RegistryInstanceHealth;
+  leaseId: string;
+  weight: number;
 }
 
 export type RegistryStorageType = 'memory' | 'redis';
@@ -43,6 +71,7 @@ export type RegistryAuditEventType =
   | 'unregister'
   | 'disable'
   | 'enable'
+  | 'weight'
   | 'expire'
   | 'heartbeat-miss'
   | 'discover-miss';

@@ -6,6 +6,7 @@ import type {
   RegistryInstance,
   RegistryRegistration,
   RegistryServiceQuery,
+  RegistryWeightChange,
 } from './registry.types';
 import { REGISTRY_FALLBACK_SYNC_MS } from './registry.constants';
 
@@ -14,6 +15,7 @@ export type RegistryBackend = Pick<
   | 'register'
   | 'unregister'
   | 'setAvailability'
+  | 'setWeight'
   | 'heartbeat'
   | 'getService'
   | 'cleanup'
@@ -66,6 +68,15 @@ export class ResilientRegistryStore implements RegistryBackend {
       (store) => store.setAvailability(id, enabled),
       async (found) => {
         if (found) await this.memory.setAvailability(id, enabled);
+      },
+    );
+  }
+
+  setWeight(change: RegistryWeightChange) {
+    return this.run(
+      (store) => store.setWeight(change),
+      (result) => {
+        if (typeof result !== 'string') this.memory.rememberWeight(result);
       },
     );
   }
@@ -175,6 +186,7 @@ export class ResilientRegistryStore implements RegistryBackend {
         instance: copy,
         registeredAt,
         availabilityChanged: recreated || kind === 'availability' || !!prior?.availabilityChanged,
+        recreatedLease: recreated || prior?.recreatedLease,
       });
     }
   }

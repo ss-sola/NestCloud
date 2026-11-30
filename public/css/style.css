@@ -1041,6 +1041,10 @@ body:has(.control-plane-dialog[open]) .loading-overlay {
   overflow-x: auto;
 }
 
+.registry-weight-value {
+  width: 6rem;
+}
+
 .registry-instance-meta {
   max-width: 260px;
   white-space: pre-wrap;

@@ -1,8 +1,8 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { getConfig, ProjectException } from '@nest-cloud/sdk';
 import { MemoryRegistryStore, RedisRegistryStore } from './registry.store';
 import { ResilientRegistryStore, type RegistryBackend } from './resilient-registry.store';
-import { RegistryRegistration, RegistryServiceQuery } from './registry.types';
+import { RegistryRegistration, RegistryServiceQuery, RegistryWeightChange } from './registry.types';
 import { CLEAR_TIMEOUT, DEFAULT_AUDIT_LIMIT, DEFAULT_REDIS_PREFIX } from './registry.constants';
 import { ConfigServiceKeys } from '../config-keys';
 
@@ -53,6 +53,16 @@ export class RegistryService implements OnModuleDestroy {
   async setAvailability(id: string, enabled: boolean) {
     if (!(await this.store.setAvailability(id, enabled))) {
       throw new ProjectException('实例已不存在，请刷新后重试', 404);
+    }
+  }
+
+  async setWeight(change: RegistryWeightChange) {
+    const result = await this.store.setWeight(change);
+    if (result === 'missing') {
+      throw new ProjectException('实例已不存在，请刷新后重试', HttpStatus.NOT_FOUND);
+    }
+    if (result === 'stale-lease') {
+      throw new ProjectException('实例租约已更换，请刷新后重试', HttpStatus.CONFLICT);
     }
   }
 
