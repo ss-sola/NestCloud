@@ -51,7 +51,7 @@
       <h5 class="card-title mb-0">当前服务状态</h5>
       <div class="registry-toolbar-group">
         <input id="registrySearchInput" class="form-control registry-search-box" placeholder="搜索服务名" />
-        <select id="registryGroupFilter" class="form-select status-filter">
+        <select id="registryGroupFilter" class="form-select status-filter" aria-label="按分组筛选">
           <option value="">全部分组</option>
         </select>
         <span class="registry-auto-refresh-hint" id="registryRefreshStatus">自动刷新：运行中</span>
@@ -120,7 +120,7 @@
       <div class="card-header registry-toolbar">
         <h5 class="card-title mb-0">审计记录</h5>
         <div class="registry-toolbar-group">
-          <select id="registryAuditLimit" class="form-select status-filter">
+          <select id="registryAuditLimit" class="form-select status-filter" aria-label="审计记录条数">
             <option value="10">最近 10 条</option>
             <option value="20" selected>最近 20 条</option>
             <option value="50">最近 50 条</option>
