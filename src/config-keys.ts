@@ -10,6 +10,5 @@ export const ConfigServiceKeys = {
   /** 注册中心数据在 Redis 中的键前缀 */
   RegistryRedisKeyPrefix: 'RegistryRedisKeyPrefix',
   ServiceMonitorIntervalMs: 'ServiceMonitorIntervalMs',
-  ServiceMonitorTrustedHosts: 'ServiceMonitorTrustedHosts',
   ServiceMonitorStaticTargets: 'ServiceMonitorStaticTargets',
 } as const;

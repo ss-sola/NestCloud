@@ -9,6 +9,7 @@ import {
   selectRegistryService,
   selectedServiceName,
   setRegistryInstanceAvailability,
+  setRegistryInstanceWeight,
   type RegistryServiceHealth,
 } from './registry-data.js';
 
@@ -18,6 +19,8 @@ const healthLabels: Record<RegistryServiceHealth, string> = {
   critical: '连续失败',
   unavailable: '无可用实例',
 };
+
+let weightSavePending = false;
 
 function renderHealthBadge(health: RegistryServiceHealth, score?: number | null) {
   const label = health === 'critical' && score != null ? '异常' : healthLabels[health];
@@ -33,6 +36,50 @@ export function bindRegistryEvents() {
   group.onchange = () => loadRegistryDashboard({ group: group.value });
   const limit = elementById<HTMLSelectElement>('registryAuditLimit');
   limit.onchange = () => loadRegistryDashboard({ auditLimit: Number(limit.value) });
+
+  const table = elementById('registryInstanceTableBody');
+  const status = elementById('registryWeightStatus');
+  const showWeightStatus = (message: string, error = false) => {
+    status.textContent = message;
+    status.hidden = !message;
+    status.classList.toggle('text-danger', error);
+  };
+  table.onsubmit = async (event) => {
+    if (
+      !(event.target instanceof HTMLFormElement) ||
+      !event.target.matches('.registry-weight-form')
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (weightSavePending) return;
+    const form = event.target;
+    const { id, leaseId } = form.dataset;
+    const input = form.querySelector<HTMLInputElement>('input')!;
+    const button = form.querySelector<HTMLButtonElement>('button')!;
+    const instance = getSelectedService()?.instances.find(
+      (item) => item.id === id && item.leaseId === leaseId,
+    );
+    if (!instance?.leaseId || !input.checkValidity()) return;
+
+    const weight = input.valueAsNumber;
+    weightSavePending = true;
+    button.disabled = true;
+    input.readOnly = true;
+    showWeightStatus('');
+    try {
+      await setRegistryInstanceWeight({ id: instance.id, leaseId: instance.leaseId, weight });
+      input.defaultValue = String(weight);
+      showWeightStatus('实例权重已保存。');
+    } catch (error) {
+      showWeightStatus(error instanceof Error ? error.message : '权重保存失败，请重试。', true);
+    } finally {
+      input.readOnly = false;
+      button.disabled = false;
+      weightSavePending = false;
+      if (table.isConnected) renderInstanceTable();
+    }
+  };
 }
 
 export function renderRegistryDashboard() {
@@ -140,7 +187,6 @@ function renderInstanceTable() {
   const selectedService = getSelectedService();
   const tbody = elementById('registryInstanceTableBody');
   const empty = elementById('registryInstanceEmpty');
-  tbody.innerHTML = '';
 
   elementById('selectedServiceName').textContent = selectedService?.name || '-';
   elementById('selectedServiceInstanceCount').textContent = String(
@@ -148,6 +194,27 @@ function renderInstanceTable() {
   );
   elementById('selectedServiceGroups').textContent =
     selectedService?.groups?.join(', ') || '未分组';
+
+  const active = document.activeElement;
+  if (
+    active instanceof HTMLInputElement &&
+    active.matches('.registry-weight-value') &&
+    tbody.contains(active) &&
+    selectedService?.instances.some(
+      ({ id, leaseId }) =>
+        id === active.form?.dataset.id && leaseId === active.form?.dataset.leaseId,
+    )
+  ) {
+    return;
+  }
+  const drafts = new Map<string, { leaseId: string; value: string }>();
+  for (const input of tbody.querySelectorAll<HTMLInputElement>('.registry-weight-value')) {
+    const { id, leaseId } = input.form?.dataset ?? {};
+    if (id && leaseId && input.value !== input.defaultValue) {
+      drafts.set(id, { leaseId, value: input.value });
+    }
+  }
+  tbody.innerHTML = '';
 
   if (!selectedService || !selectedService.instances.length) {
     empty.style.display = 'block';
@@ -158,12 +225,22 @@ function renderInstanceTable() {
 
   selectedService.instances.forEach((instance) => {
     const tr = document.createElement('tr');
+    const canEdit = instance.leaseId && typeof instance.weight === 'number';
     tr.innerHTML = `
       <td>${escapeHtml(instance.id)}</td>
       <td>${escapeHtml(instance.baseUrl || `${instance.host}:${instance.port}`)}</td>
       <td>${instance.group ? `<span class="registry-badge">${escapeHtml(instance.group)}</span>` : '<span class="registry-badge muted">未分组</span>'}</td>
       <td>${formatDateTime(instance.lastHeartbeat)}</td>
       <td>${instance.health ? renderHealthBadge(instance.health) : '—'}</td>
+      <td class="text-nowrap">${
+        canEdit
+          ? `<form class="registry-weight-form d-flex gap-1 align-items-center" data-id="${escapeHtml(instance.id)}" data-lease-id="${escapeHtml(instance.leaseId)}">
+          <input class="form-control form-control-sm registry-weight-value" type="number" min="0" max="1000" step="1"
+            aria-label="${escapeHtml(instance.id)} 的权重" value="${escapeHtml(instance.weight)}" required />
+          <button class="btn btn-sm btn-outline-primary" type="submit" ${weightSavePending ? 'disabled' : ''}>保存</button>
+        </form>`
+          : escapeHtml(instance.weight ?? '—')
+      }</td>
       <td><div class="registry-instance-meta">${escapeHtml(JSON.stringify(instance.metadata || {}, null, 2))}</div></td>
       <td>
         <label class="form-check form-switch text-nowrap mb-0">
@@ -174,6 +251,9 @@ function renderInstanceTable() {
         </label>
       </td>
     `;
+    const draft = drafts.get(instance.id);
+    const input = tr.querySelector<HTMLInputElement>('.registry-weight-value');
+    if (input && draft && draft.leaseId === instance.leaseId) input.value = draft.value;
     tbody.appendChild(tr);
   });
 
@@ -235,6 +315,8 @@ function formatAuditType(type: string) {
       return '心跳失败';
     case 'discover-miss':
       return '发现失败';
+    case 'weight':
+      return '权重调整';
     default:
       return type;
   }

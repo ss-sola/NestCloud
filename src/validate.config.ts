@@ -16,8 +16,5 @@ export class ConfigServiceConfig extends DatabaseConfig {
   ServiceMonitorIntervalMs: number = SERVICE_MONITOR_DEFAULTS.intervalMs;
 
   @IsString()
-  ServiceMonitorTrustedHosts = '';
-
-  @IsString()
   ServiceMonitorStaticTargets = '';
 }

@@ -108,7 +108,11 @@ describe('Redis registry leases', () => {
     redis.eval.mockResolvedValueOnce(1);
 
     const [summary] = await store.getServiceSummaries();
-    expect(summary.instances[0].health).toBe('critical');
+    expect(summary.instances[0]).toMatchObject({
+      health: 'critical',
+      leaseId: 'legacy',
+      weight: 100,
+    });
     expect(summary.instances[0]).not.toHaveProperty('heartbeatInterval');
     await expect(store.heartbeat(lease.id)).resolves.toEqual({ success: true });
     expect(redis.eval).toHaveBeenCalledExactlyOnceWith(WRITE_REGISTRY_LEASE, {
@@ -218,5 +222,38 @@ describe('Redis registry leases', () => {
     const auditTypes = redis.lPush.mock.calls.map(([, item]) => JSON.parse(item).type);
     expect(auditTypes.filter((type) => type === 'disable')).toHaveLength(1);
     expect(auditTypes.filter((type) => type === 'enable')).toHaveLength(1);
+  });
+
+  it('同步中只合并同代次的更新，Redis 中的较新权重胜出', async () => {
+    vi.setSystemTime(1_100);
+    const current = { ...lease, leaseId: 'current-lease', weight: 20, weightUpdatedAt: 1_005 };
+    let row = JSON.stringify(current);
+    redis.hGet.mockImplementation(async () => row);
+    redis.hVals.mockImplementation(async () => [row]);
+    redis.eval.mockImplementation(async (_script, { arguments: args }) => {
+      if (row !== args[1]) return 0;
+      row = args[2];
+      return 1;
+    });
+    const restore = async (leaseId: string, weight: number, weightUpdatedAt: number) =>
+      store.reconcile({
+        kind: 'update',
+        instance: { ...lease, leaseId, weight, weightUpdatedAt },
+        availabilityChanged: false,
+      });
+    await restore('different-lease', 80, 1_020);
+    await restore('current-lease', 80, 1_001);
+    expect((await store.getService(lease.name))[0]).toMatchObject({ weight: 20 });
+    await restore('current-lease', 80, 1_020);
+    await store.register(lease);
+    expect((await store.getService(lease.name))[0]).toMatchObject({
+      leaseId: 'current-lease',
+      weight: 80,
+    });
+    const result = await store.setWeight({ id: lease.id, leaseId: 'current-lease', weight: 0 });
+    expect(result).toMatchObject({ weight: 0 });
+    await expect(
+      store.setWeight({ id: lease.id, leaseId: 'different-lease', weight: 1 }),
+    ).resolves.toBe('stale-lease');
   });
 });

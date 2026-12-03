@@ -4,7 +4,6 @@ export const monitorStatuses = {
   unavailable: '指标接口未启用',
   failed: '采集失败',
   stale: '数据已过期',
-  excluded: '采集目标不在可信范围内',
 } as const;
 
 export interface MonitorRow {

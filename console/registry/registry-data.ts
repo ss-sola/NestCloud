@@ -26,6 +26,8 @@ type RegistryInstanceHealth = 'healthy' | 'warning' | 'critical';
 
 interface RegistryInstance {
   id: string;
+  leaseId?: string;
+  weight?: number;
   baseUrl?: string;
   host: string;
   port: number;
@@ -141,6 +143,31 @@ export async function setRegistryInstanceAvailability(id: string, enabled: boole
   });
   await checkRes<boolean>(response);
   showAlert(enabled ? '实例已恢复服务发现' : '实例已摘除');
+  await loadRegistryDashboard({}, { silent: true });
+}
+
+export async function setRegistryInstanceWeight(change: {
+  id: string;
+  leaseId: string;
+  weight: number;
+}) {
+  const response = await fetchControlPlane('/api/registry/instance-weight', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  });
+  const result = (await response.json().catch(() => null)) as {
+    code: number;
+    message?: string;
+    data: boolean;
+  } | null;
+  if (!response.ok || result?.code !== 200 || result.data !== true) {
+    throw new Error(result?.message || '权重保存失败，请重试。');
+  }
+  const instance = registryServices
+    .flatMap((service) => service.instances)
+    .find(({ id, leaseId }) => id === change.id && leaseId === change.leaseId);
+  if (instance) instance.weight = change.weight;
   await loadRegistryDashboard({}, { silent: true });
 }
 

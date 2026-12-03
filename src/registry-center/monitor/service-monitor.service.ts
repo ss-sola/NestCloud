@@ -31,7 +31,6 @@ export class ServiceMonitorService implements OnModuleInit, OnModuleDestroy {
     defaults.intervalMs,
   );
   private readonly targets = new ServiceMonitorTargets(
-    getConfig(ConfigServiceKeys.ServiceMonitorTrustedHosts, '', false),
     getConfig(ConfigServiceKeys.ServiceMonitorStaticTargets, '', false),
   );
   private readonly stop = new AbortController();
@@ -70,6 +69,8 @@ export class ServiceMonitorService implements OnModuleInit, OnModuleDestroy {
     let highUsageCount = 0;
     const list = Array.from(entries, (entry): ServiceMonitorRow => {
       const { row, receivedAt } = entry;
+      // Redis 可能暂存旧版本写入的排除状态，等待下一轮采集。
+      if ((row.status as string) === 'excluded') return { ...row, status: 'pending' };
       const highUsage = ServiceMonitorUsageUtil.sustainedResources(entry, cutoff);
       if (highUsage.length) {
         highUsageCount += 1;
@@ -183,11 +184,6 @@ export class ServiceMonitorService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async collectTarget(target: ServiceMonitorTarget): Promise<void> {
-    const configured = this.targets.fixed.some((fixed) => fixed.id === target.id);
-    if (!configured && !this.targets.contains(target.host)) {
-      this.cache.set(target.id, { row: { ...target, status: 'excluded' } });
-      return;
-    }
     const previous = this.cache.get(target.id);
     try {
       const metrics = await this.client.fetch(target, this.token, this.stop.signal);

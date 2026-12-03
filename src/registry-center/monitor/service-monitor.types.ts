@@ -11,7 +11,7 @@ export interface ServiceMonitorTarget {
 export type ServiceMonitorResource = 'cpu' | 'memory' | 'disk';
 
 export interface ServiceMonitorRow extends ServiceMonitorTarget {
-  status: 'pending' | 'available' | 'unavailable' | 'failed' | 'stale' | 'excluded';
+  status: 'pending' | 'available' | 'unavailable' | 'failed' | 'stale';
   metrics?: ProcessMetricsSnapshot;
   highUsage?: ServiceMonitorResource[];
 }

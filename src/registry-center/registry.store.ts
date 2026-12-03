@@ -20,9 +20,12 @@ import {
   RegistryServiceQuery,
   RegistryServiceSummary,
   RegistryStorageType,
+  RegistryWeightChange,
+  RegistryWeightResult,
   ServiceInstance,
 } from './registry.types';
 import { RegistryHealthUtil } from './utils/registry-health.util';
+import { RegistryWeightUtil } from './utils/registry-weight.util';
 
 type RegistryStoreOptions = {
   clearInterval?: number;
@@ -63,9 +66,10 @@ export abstract class RegistryStore {
     this.startCleanupTask(options.clearInterval ?? CLEAR_INTERVAL);
   }
 
-  abstract register(instance: RegistryRegistration): Promise<ServiceInstance>;
+  abstract register(instance: RegistryRegistration): Promise<RegistryInstance>;
   abstract unregister(id: string): Promise<boolean>;
   abstract setAvailability(id: string, enabled: boolean): Promise<boolean>;
+  abstract setWeight(change: RegistryWeightChange): Promise<RegistryWeightResult>;
   abstract heartbeat(id: string): Promise<{ success: boolean }>;
   abstract getService(name: string, group?: string): Promise<ServiceInstance[]>;
   abstract cleanup(timeout: number): Promise<void>;
@@ -118,6 +122,14 @@ export abstract class RegistryStore {
     instance.lastHeartbeat = now;
   }
 
+  protected activeLease(
+    instance: RegistryInstance | null | undefined,
+  ): RegistryInstance | undefined {
+    return instance && Date.now() - instance.lastHeartbeat <= this.heartbeatTimeout
+      ? instance
+      : undefined;
+  }
+
   private startCleanupTask(interval: number): void {
     if (this.cleanupTimer) return;
 
@@ -163,14 +175,26 @@ export class MemoryRegistryStore extends RegistryStore {
     this.serviceMap.set(copy.name, serviceInstances);
   }
 
+  rememberWeight(updated: RegistryInstance): void {
+    const current = this.cacheMap.get(updated.id);
+    if (!current || RegistryWeightUtil.leaseId(current) !== RegistryWeightUtil.leaseId(updated)) {
+      return;
+    }
+    if ((current.weightUpdatedAt ?? 0) <= (updated.weightUpdatedAt ?? 0)) {
+      current.weight = updated.weight;
+      current.weightUpdatedAt = updated.weightUpdatedAt;
+    }
+  }
+
   register(instance: RegistryRegistration): Promise<RegistryInstance> {
-    const current = this.cacheMap.get(instance.id);
+    const current = this.activeLease(this.cacheMap.get(instance.id));
     const nextInstance = {
       ...instance,
       lastHeartbeat: Date.now(),
       heartbeatSuccessStreak: 0,
       disabled: current?.disabled,
       availabilityUpdatedAt: current?.availabilityUpdatedAt,
+      ...RegistryWeightUtil.onRegister(current),
     };
 
     this.rememberInstance(nextInstance);
@@ -207,6 +231,17 @@ export class MemoryRegistryStore extends RegistryStore {
     }
     this.onLeaseChange?.('availability', instance);
     return Promise.resolve(true);
+  }
+
+  setWeight({ id, leaseId, weight }: RegistryWeightChange): Promise<RegistryWeightResult> {
+    const instance = this.activeLease(this.cacheMap.get(id));
+    if (!instance) return Promise.resolve('missing');
+    if (RegistryWeightUtil.leaseId(instance) !== leaseId) return Promise.resolve('stale-lease');
+    if (RegistryWeightUtil.change(instance, weight)) {
+      this.onLeaseChange?.('weight', instance);
+      this.pushAudit(createWeightAudit(instance, weight));
+    }
+    return Promise.resolve(instance);
   }
 
   heartbeat(id: string): Promise<{ success: boolean }> {
@@ -249,7 +284,7 @@ export class MemoryRegistryStore extends RegistryStore {
     }
 
     return Promise.resolve(
-      instances.sort((left, right) => right.lastHeartbeat - left.lastHeartbeat),
+      instances.sort(sortInstances).map((instance) => RegistryWeightUtil.forDiscovery(instance)),
     );
   }
 
@@ -366,6 +401,8 @@ export class RedisRegistryStore extends RegistryStore {
       const current = parseInstance(snapshot);
       if (change.kind === 'remove' || Date.now() - local.lastHeartbeat > this.heartbeatTimeout) {
         const cutoff = change.kind === 'remove' ? change.cutoff : local.lastHeartbeat;
+        if (current && RegistryWeightUtil.leaseId(current) !== RegistryWeightUtil.leaseId(local))
+          return;
         if (current && current.lastHeartbeat > cutoff) return;
         if (!(await this.rememberRemoval(local.id, snapshot, cutoff))) continue;
         await this.syncServiceIndex(local, false);
@@ -379,7 +416,7 @@ export class RedisRegistryStore extends RegistryStore {
       )
         return;
       const newerLease = !current || local.lastHeartbeat >= current.lastHeartbeat;
-      const next = {
+      const next: RegistryInstance = {
         ...(newerLease && change.registeredAt !== undefined ? local : (current ?? local)),
       };
       if (newerLease) {
@@ -389,6 +426,12 @@ export class RedisRegistryStore extends RegistryStore {
       if (current) {
         next.disabled = current.disabled;
         next.availabilityUpdatedAt = current.availabilityUpdatedAt;
+        // 已失效或明确结束的旧租约，无需将共享权重传到新租约。
+        const recreated =
+          change.registeredAt !== undefined &&
+          (!this.activeLease(current) ||
+            (change.recreatedLease && change.registeredAt > current.lastHeartbeat));
+        if (!recreated) RegistryWeightUtil.restoreFromFallback(next, current, local);
       }
       const localTime = local.availabilityUpdatedAt ?? 0;
       const sharedTime = current?.availabilityUpdatedAt ?? 0;
@@ -410,17 +453,19 @@ export class RedisRegistryStore extends RegistryStore {
     await this.ensureReady();
     for (;;) {
       const snapshot = (await this.client.hGet(this.keys.instances, instance.id)) ?? null;
-      const current = parseInstance(snapshot);
+      const previous = parseInstance(snapshot);
+      const current = this.activeLease(previous);
       const nextInstance = {
         ...instance,
         lastHeartbeat: Date.now(),
         heartbeatSuccessStreak: 0,
         disabled: current?.disabled,
         availabilityUpdatedAt: current?.availabilityUpdatedAt,
+        ...RegistryWeightUtil.onRegister(current),
       };
       if (!(await this.writeLease(nextInstance, snapshot))) continue;
-      if (current && current.name !== instance.name) {
-        await this.syncServiceIndex(current, false);
+      if (previous && previous.name !== instance.name) {
+        await this.syncServiceIndex(previous, false);
       }
       await this.syncServiceIndex(nextInstance, !nextInstance.disabled);
       await this.incrementMetric('registerCount');
@@ -460,6 +505,20 @@ export class RedisRegistryStore extends RegistryStore {
       await this.syncServiceIndex(instance, enabled);
       await this.pushAudit(createAvailabilityAudit(instance, enabled));
       return true;
+    }
+  }
+
+  async setWeight({ id, leaseId, weight }: RegistryWeightChange): Promise<RegistryWeightResult> {
+    await this.ensureReady();
+    for (;;) {
+      const snapshot = (await this.client.hGet(this.keys.instances, id)) ?? null;
+      const instance = this.activeLease(parseInstance(snapshot));
+      if (!instance) return 'missing';
+      if (RegistryWeightUtil.leaseId(instance) !== leaseId) return 'stale-lease';
+      if (!RegistryWeightUtil.change(instance, weight)) return instance;
+      if (!(await this.writeLease(instance, snapshot))) continue;
+      await this.pushAudit(createWeightAudit(instance, weight));
+      return instance;
     }
   }
 
@@ -509,7 +568,9 @@ export class RedisRegistryStore extends RegistryStore {
       });
     }
 
-    return instances.sort(sortInstances);
+    return instances
+      .sort(sortInstances)
+      .map((instance) => RegistryWeightUtil.forDiscovery(instance));
   }
 
   async cleanup(timeout: number) {
@@ -645,12 +706,12 @@ export class RedisRegistryStore extends RegistryStore {
   }
 }
 
-function groupInstancesByService(instances: ServiceInstance[]) {
+function groupInstancesByService(instances: RegistryInstance[]) {
   const grouped = new Map<string, ServiceInstance[]>();
 
   for (const instance of instances) {
     const serviceInstances = grouped.get(instance.name) ?? [];
-    serviceInstances.push(instance);
+    serviceInstances.push(RegistryWeightUtil.forDiscovery(instance));
     grouped.set(instance.name, serviceInstances);
   }
 
@@ -687,6 +748,8 @@ function buildServiceSummaries(
 
     summary.instances.push({
       ...instance,
+      leaseId: RegistryWeightUtil.leaseId(instance),
+      weight: RegistryWeightUtil.weight(instance),
       health: RegistryHealthUtil.instanceHealth(instance, now),
     });
     if (!instance.disabled) summary.instanceCount += 1;
@@ -712,7 +775,7 @@ function buildServiceSummaries(
 }
 
 function buildOverview(
-  instances: ServiceInstance[],
+  instances: RegistryInstance[],
   metrics: RegistryMetricSnapshot,
   latestAudit: RegistryAuditEvent | undefined,
   storageType: RegistryStorageType,
@@ -744,7 +807,7 @@ function buildOverview(
 
 function createAuditEvent(
   type: RegistryAuditEventType,
-  instance: ServiceInstance,
+  instance: RegistryInstance,
   message: string,
 ): RegistryAuditEvent {
   return {
@@ -769,11 +832,21 @@ function createAvailabilityAudit(instance: RegistryInstance, enabled: boolean) {
   );
 }
 
+function createWeightAudit(instance: RegistryInstance, weight: number) {
+  return {
+    ...createAuditEvent('weight', instance, '治理管理员已修改实例权重'),
+    metadata: { weight },
+  };
+}
+
 function createAuditId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function sortInstances(left: ServiceInstance, right: ServiceInstance) {
+function sortInstances(
+  left: Pick<ServiceInstance, 'lastHeartbeat'>,
+  right: Pick<ServiceInstance, 'lastHeartbeat'>,
+) {
   return right.lastHeartbeat - left.lastHeartbeat;
 }
 

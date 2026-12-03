@@ -4,6 +4,7 @@ import type { ServiceMonitorFetchService } from '../../client/service-monitor-fe
 import type { RegistryService } from '../../registry-center/registry.service';
 import type { ServiceMonitorCacheService } from '../../registry-center/monitor/service-monitor-cache.service';
 import { ServiceMonitorService } from '../../registry-center/monitor/service-monitor.service';
+import { CLEAR_TIMEOUT } from '../../registry-center/registry.constants';
 
 vi.mock('@nest-cloud/sdk', async (importActual) => ({
   ...(await importActual<typeof import('@nest-cloud/sdk')>()),
@@ -11,7 +12,6 @@ vi.mock('@nest-cloud/sdk', async (importActual) => ({
     const entries: Record<string, string> = {
       ServiceMonitorToken: 'monitor-test-token',
       ControlPlaneToken: 'registry-test-token',
-      ServiceMonitorTrustedHosts: '127.0.0.1/32',
       ServiceMonitorStaticTargets: 'gateway=http://127.0.0.1:3100',
     };
     return entries[key] ?? fallback;
@@ -38,7 +38,14 @@ function setup() {
         port: 3200,
         lastHeartbeat: Date.now(),
       },
-      { id: 'untrusted', name: 'other', host: '192.0.2.5', port: 3300, lastHeartbeat: Date.now() },
+      { id: 'other', name: 'other', host: '192.0.2.5', port: 3300, lastHeartbeat: Date.now() },
+      {
+        id: 'expired',
+        name: 'expired',
+        host: '127.0.0.1',
+        port: 3400,
+        lastHeartbeat: Date.now() - CLEAR_TIMEOUT - 1,
+      },
     ]),
   };
   const client = { fetch: vi.fn().mockResolvedValue(metrics) };
@@ -56,18 +63,25 @@ describe('服务监控采集', () => {
     vi.clearAllMocks();
   });
 
-  it('默认每 10 秒采集，去除不可信目标，保留 Redis 故障期间的内存快照', async () => {
+  it('默认每 10 秒采集有效注册实例和固定目标，保留 Redis 故障期间的内存快照', async () => {
     const { service, client, shared } = setup();
     try {
       await service.collect();
       expect(client.fetch.mock.calls.map(([target]) => target.name).sort()).toEqual([
         'gateway',
+        'other',
         'system-service',
       ]);
       expect(shared.write).toHaveBeenCalledTimes(1);
       const [saved] = shared.write.mock.calls[0];
       shared.read.mockResolvedValue(saved);
-      expect(await service.snapshot()).toMatchObject({ intervalMs: 10_000, storage: 'redis' });
+      expect(await service.snapshot()).toMatchObject({
+        intervalMs: 10_000,
+        storage: 'redis',
+        list: expect.arrayContaining([
+          expect.objectContaining({ name: 'other', status: 'available' }),
+        ]),
+      });
       shared.claim.mockResolvedValue('memory');
       shared.read.mockResolvedValue(undefined);
       client.fetch.mockRejectedValue(new Error('unavailable'));
@@ -77,7 +91,7 @@ describe('服务监控采集', () => {
         storage: 'memory',
         list: expect.arrayContaining([
           expect.objectContaining({ name: 'system-service', status: 'failed', metrics }),
-          expect.objectContaining({ name: 'other', status: 'excluded' }),
+          expect.objectContaining({ name: 'other', status: 'failed', metrics }),
         ]),
       });
       expect(shared.write).toHaveBeenCalledTimes(1);
@@ -117,6 +131,7 @@ describe('服务监控采集', () => {
           receivedAt: now - 21_000,
           highUsageSince: { memory: now - 90_000 },
         },
+        { row: { ...target, id: 'previously-excluded', status: 'excluded' } },
       ],
     });
     try {
@@ -125,6 +140,7 @@ describe('服务监控采集', () => {
         list: [
           { id: 'worker', highUsage: ['cpu', 'disk'] },
           { id: 'stale', status: 'stale' },
+          { id: 'previously-excluded', status: 'pending' },
         ],
       });
     } finally {
