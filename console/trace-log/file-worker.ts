@@ -9,6 +9,8 @@ async function execute(id: number, command: FileCommand) {
   }
   if (!source) throw new Error('日志文件尚未加载。');
   switch (command.action) {
+    case 'sources':
+      return source.sources(command.range);
     case 'page':
       return source.page(command.page, command.size, command.scope);
     case 'errors':

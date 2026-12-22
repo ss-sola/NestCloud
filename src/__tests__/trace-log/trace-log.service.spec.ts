@@ -36,21 +36,26 @@ describe('TraceLogService', () => {
     const read = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
         status: 'success',
-        data: ['web', 'tenant-a/应用 1', 'web', ''],
+        data: {
+          resultType: 'vector',
+          result: ['web', 'tenant-a/应用 1', 'web', '', '   ', undefined, 'empty'].map((job) => ({
+            metric: { job },
+            value: [0, job === 'empty' ? '0' : '1'],
+          })),
+        },
       }),
     );
     vi.stubGlobal('fetch', read);
     const service = new TraceLogService();
     await expect(service.sources({ startAtMs: 10, endAtMs: 50 })).resolves.toEqual({
-      jobs: ['', 'tenant-a/应用 1', 'web'],
+      jobs: ['tenant-a/应用 1', 'web'],
       configured: true,
     });
     const url = read.mock.calls[0][0] as URL;
-    expect(url.pathname).toBe('/loki/api/v1/label/job/values');
+    expect(url.pathname).toBe('/loki/api/v1/query');
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      query: '{trace_format="json_v1"}',
-      start: '10000000',
-      end: '50000000',
+      query: 'sum by (job) (count_over_time({trace_format="json_v1",job!=""} | keep job [40ms]))',
+      time: '49999999',
     });
     const startAtMs = Date.now() + dayMs;
     await expect(service.sources({ startAtMs, endAtMs: startAtMs + dayMs })).resolves.toEqual({

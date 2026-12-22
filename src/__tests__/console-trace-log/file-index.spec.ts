@@ -25,6 +25,32 @@ function record(fields: object = {}) {
 }
 
 describe('本地日志文件索引', () => {
+  it('来源建议只包含所选日期内有事件的非空名称，不丢弃未标记的日志', async () => {
+    const index = await FileTraceIndex.load([
+      new File(
+        [
+          [
+            record({ job: 'first' }),
+            record({ job: undefined }),
+            record({ job: 'second', startedAtMs: new Date(2024, 2, 2, 10).getTime() }),
+            record({
+              job: 'first',
+              kind: 'method',
+              startedAtMs: new Date(2024, 2, 3, 10).getTime(),
+            }),
+          ].join('\n'),
+        ],
+        'jobs.jsonl',
+      ),
+    ]);
+    expect(index.summary().jobs).toEqual(['first', 'second']);
+    expect(index.page(0, 10, {}).total).toBe(3);
+    const date = (day: string) => index.sources({ startDate: day, endDate: day });
+    expect(date('2024-03-01')).toEqual(['first']);
+    expect(date('2024-03-02')).toEqual(['second']);
+    expect(date('2024-03-03')).toEqual(['first']);
+    expect(date('2024-03-04')).toEqual([]);
+  });
   it('多文件合并同一来源的链路，按来源切分同名 ID，错误列表仅包含失败 HTTP', async () => {
     const first = record({ outcome: 'failed', httpDetails: { params: { value: '敏感参数' } } });
     const method = record({

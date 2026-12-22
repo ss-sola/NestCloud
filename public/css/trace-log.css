@@ -523,9 +523,6 @@
   .nctl-filters .nctl-actions {
     justify-content: flex-end;
   }
-  .nctl-filters:has([data-custom-field]:not([hidden])) .nctl-search {
-    grid-column: span 1;
-  }
 }
 @media (min-width: 851px) and (max-width: 1220px) {
   .nctl-filters:has([data-status-field][hidden]):has([data-threshold-field][hidden]) .nctl-period {
@@ -536,17 +533,13 @@
   .nctl-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .nctl-filters .nctl-search,
-  .nctl-filters:has([data-custom-field]:not([hidden])) .nctl-search {
+  .nctl-filters .nctl-search {
     grid-column: 1/-1;
     grid-row: 2;
   }
   .nctl-filters :is(.nctl-status, .nctl-threshold) {
     grid-column: 2;
     grid-row: 1;
-  }
-  .nctl-filters [data-custom-field] {
-    grid-column: 1/-1;
   }
   .nctl-filters:has([data-status-field][hidden]):has([data-threshold-field][hidden]) .nctl-source {
     grid-column: 1 / -1;

@@ -4,7 +4,7 @@ import { TRACE_LOG_QUERY } from '../../constants/trace-log.constants';
 import type { LokiLogQuery, LokiStream, TraceMetric } from '../trace-log.types';
 
 type LokiResult<T> = { resultType: string; result: T[] };
-type LokiPath = 'query' | 'query_range' | 'label/job/values';
+type LokiPath = 'query' | 'query_range';
 
 /** 查询地址只来自部署配置。每个请求的所有并行统计共用同一地址和超时预算。 */
 export class LokiReader {
@@ -12,15 +12,8 @@ export class LokiReader {
 
   constructor(private readonly endpoint: string) {}
 
-  async jobs(params: { query: string; start: string; end: string }): Promise<string[]> {
-    const values = await this.read<string[]>('label/job/values', params);
-    if (!Array.isArray(values) || values.some((item) => typeof item !== 'string'))
-      throw this.unavailable();
-    return values;
-  }
-
-  async metrics(query: string, time: string): Promise<TraceMetric[]> {
-    const data = await this.read<LokiResult<TraceMetric>>('query', { query, time });
+  async metrics<T = TraceMetric>(query: string, time: string): Promise<T[]> {
+    const data = await this.read<LokiResult<T>>('query', { query, time });
     if (data?.resultType !== 'vector' || !Array.isArray(data.result)) throw this.unavailable();
     return data.result;
   }

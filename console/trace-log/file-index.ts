@@ -4,6 +4,7 @@ import type {
   RankedRoute,
   RankingFilters,
   SlowRequest,
+  TraceDateRange,
   TraceLogEntry,
   TraceLogScope,
   TraceResult,
@@ -273,9 +274,29 @@ export class FileTraceIndex {
     }
   }
 
+  /** 日期变化时只检查已有事件偏移，匹配一条即确定该来源可选。 */
+  sources(range: TraceDateRange): string[] {
+    const { startAtMs, endAtMs } = dateWindow(range);
+    const jobs: string[] = [];
+    for (const [job, traces] of this.groups) {
+      if (!job.trim()) continue;
+      if (startAtMs === undefined || endAtMs === undefined) {
+        jobs.push(job);
+        continue;
+      }
+      for (const trace of traces.values()) {
+        if (trace.locations.some(({ at }) => at >= startAtMs && at < endAtMs)) {
+          jobs.push(job);
+          break;
+        }
+      }
+    }
+    return jobs.sort();
+  }
+
   summary(): FileSummary {
     return {
-      jobs: [...this.groups.keys()].sort(),
+      jobs: this.sources({}),
       traces: this.traces.length,
       events: this.events,
       skipped: this.skipped,

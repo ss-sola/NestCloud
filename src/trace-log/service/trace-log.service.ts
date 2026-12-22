@@ -40,13 +40,42 @@ const metricKey = ({ metric }: TraceMetric) =>
 @Injectable()
 export class TraceLogService {
   async sources(scope: TraceLogTimeRange = {}) {
-    const window = this.getTimeRange(scope);
+    const range = this.getTimeRange(scope);
     const endpoint = getConfig<string>(ConfigServiceKeys.TraceLogLokiUrl, '');
-    if (!endpoint || !window) return { jobs: [], configured: Boolean(endpoint) };
-    const values = await new LokiReader(endpoint).jobs({ ...window, query: this.getSelector() });
-    // 可选项用于发现，调用查询接口时不再额外读取或依赖来源清单。
-    const jobs = [...new Set(values.filter((job) => TRACE_LOG_JOB_PATTERN.test(job)))].sort();
-    return { jobs, configured: true };
+    if (!endpoint || !range) return { jobs: [], configured: Boolean(endpoint) };
+
+    // 标签索引可能覆盖相邻日期。按 job 在 Loki 端一次聚合，只返回窗口内确有事件的来源。
+    const { time, window } = this.metricWindow(range);
+    const rows = await new LokiReader(endpoint).metrics<{
+      metric: { job?: string };
+      value: [number, string];
+    }>(
+      'sum by (job) (count_over_time({trace_format="json_v1",job!=""} | keep job ' + window + '))',
+      time,
+    );
+    const jobs = new Set<string>();
+    for (const row of rows) {
+      const job = row?.metric?.job;
+      if (
+        typeof job === 'string' &&
+        job.trim() &&
+        TRACE_LOG_JOB_PATTERN.test(job) &&
+        Number(row.value?.[1]) > 0
+      )
+        jobs.add(job);
+    }
+    return { jobs: [...jobs].sort(), configured: true };
+  }
+
+  private metricWindow(range: { start: string; end: string }) {
+    // Loki 区间向量为左开右闭，把统计时刻提前 1 纳秒，对齐日志的左闭右开窗口。
+    return {
+      time: String(BigInt(range.end) - 1n),
+      window:
+        '[' +
+        String((BigInt(range.end) - BigInt(range.start)) / NANOSECONDS_PER_MILLISECOND) +
+        'ms]',
+    };
   }
 
   private reader() {
@@ -57,10 +86,7 @@ export class TraceLogService {
     const selector = this.getSelector(form, form.service) + HTTP_STAGE;
     const range = this.getTimeRange(form);
     if (!range) return { list: [] };
-    // Loki range vectors use (start,end]. Align with query_range's [start,end).
-    const time = String(BigInt(range.end) - 1n);
-    const window =
-      '[' + String((BigInt(range.end) - BigInt(range.start)) / NANOSECONDS_PER_MILLISECOND) + 'ms]';
+    const { time, window } = this.metricWindow(range);
     // 聚合前移除 trace_id 等高基数标签，保留分组维度和计算耗时所需的值。
     const dimensions = 'job,service,verb,endpoint';
     const group = ' by (' + dimensions + ')';

@@ -5,6 +5,7 @@ import type {
   RankingFilters,
   RankedRoute,
   SlowRequest,
+  TraceDateRange,
   TraceLogScope,
   TraceSource,
   TraceResult,
@@ -19,6 +20,7 @@ interface PageQuery {
 
 export type FileCommand =
   | { action: 'load'; files: File[] }
+  | { action: 'sources'; range: TraceDateRange }
   | ({ action: 'page' } & PageQuery)
   | { action: 'errors'; filters: ErrorFilters }
   | { action: 'ranking'; filters: RankingFilters }
@@ -88,6 +90,10 @@ export class FileSource implements TraceSource {
 
   load(files: File[], signal: AbortSignal, onProgress: (percent: number) => void) {
     return this.request<FileSummary>({ action: 'load', files }, signal, onProgress);
+  }
+
+  sources(range: TraceDateRange, signal: AbortSignal) {
+    return this.request<string[]>({ action: 'sources', range }, signal);
   }
 
   page(query: PageQuery, signal: AbortSignal) {

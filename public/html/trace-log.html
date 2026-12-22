@@ -40,20 +40,20 @@
     <form class="nctl-box nctl-filters" data-filters aria-label="日志筛选">
       <label class="nctl-source"
         >日志来源
-        <select class="form-select form-select-sm" data-jobs>
-          <option value="">全部来源</option>
-        </select>
-      </label>
-      <label data-custom-field hidden
-        >来源名称
         <input
+          type="search"
           class="form-control form-control-sm"
-          data-custom-job
+          data-jobs
+          list="nctl-jobs"
+          aria-label="日志来源"
+          placeholder="全部来源"
+          title="选择或输入完整来源，清空查询全部"
           maxlength="2048"
-          placeholder="输入完整的来源标签"
           autocomplete="off"
+          spellcheck="false"
         />
       </label>
+      <datalist id="nctl-jobs" data-job-options></datalist>
       <label class="nctl-search">
         <span data-input-label>服务名或 traceId</span>
         <input

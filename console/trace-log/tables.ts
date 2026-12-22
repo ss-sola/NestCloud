@@ -18,7 +18,7 @@ export const filePageSize = 20;
 const rankingPageSize = 10;
 
 export function jobLabel(job: string) {
-  return job || '无标签';
+  return job.trim() ? job : '—';
 }
 
 function table(caption: string, headers: string[]) {

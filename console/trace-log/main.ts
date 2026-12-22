@@ -2,7 +2,7 @@ import { online, TraceAccessError, type TraceLogScope, type TraceSource } from '
 import { bindCalendar } from './calendar.js';
 import { TraceDetail } from './detail.js';
 import { FileSource } from './file-source.js';
-import { filePageSize, jobLabel, TraceTables, type OpenTrace } from './tables.js';
+import { filePageSize, TraceTables, type OpenTrace } from './tables.js';
 
 const titles = { errors: '最近错误链路', ranking: '慢接口排行榜', files: '文件链路' };
 type Tab = keyof typeof titles;
@@ -32,8 +32,8 @@ export function mountTraceLog(root: HTMLElement): () => void {
   const get = <T extends HTMLElement = HTMLElement>(name: string) =>
     root.querySelector<T>('[data-' + name + ']')!;
   const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-tab]'));
-  const selector = get<HTMLSelectElement>('jobs');
-  const custom = get<HTMLInputElement>('custom-job');
+  const jobInput = get<HTMLInputElement>('jobs');
+  const jobOptions = get<HTMLDataListElement>('job-options');
   const search = get<HTMLInputElement>('search');
   const status = get<HTMLInputElement>('status');
   const threshold = get<HTMLInputElement>('threshold');
@@ -58,7 +58,7 @@ export function mountTraceLog(root: HTMLElement): () => void {
   let unavailable: string | undefined;
   let initialQuery = false;
   const calendar = bindCalendar(root, lifetime.signal, () => {
-    if (!file) void discover(false);
+    void discover(false);
   });
   const detail = new TraceDetail(root);
   const open: OpenTrace = (traceId, scope, initialView = 'graph') => {
@@ -76,63 +76,40 @@ export function mountTraceLog(root: HTMLElement): () => void {
   };
   const tables = new TraceTables(root, open);
 
-  function selectedJob() {
-    const choice = selector.selectedOptions[0];
-    if (choice?.dataset.custom !== undefined) return custom.value;
-    if (choice?.dataset.unnamed !== undefined) return '';
-    return choice?.value || undefined;
-  }
-
-  function configureSource() {
-    const manual = selector.selectedOptions[0]?.dataset.custom !== undefined;
-    get('custom-field').hidden = !manual;
-    custom.disabled = !manual;
-    custom.required = manual;
-  }
-
-  function setSources(jobs: string[], keep = false) {
-    const previous = keep ? selectedJob() : undefined;
-    const manual = keep && selector.selectedOptions[0]?.dataset.custom !== undefined;
-    const labels = new Set(jobs);
-    if (!file) labels.add('');
-    if (previous !== undefined && !manual) labels.add(previous);
-    const options = [new Option('全部来源', '')];
-    for (const job of labels) {
-      const option = new Option(jobLabel(job), job || '__unnamed');
-      if (!job) option.dataset.unnamed = '';
-      option.selected = !manual && job === previous;
-      options.push(option);
-    }
-    if (!file) {
-      const other = new Option('手动输入来源…', '__manual');
-      other.dataset.custom = '';
-      other.selected = manual;
-      options.push(other);
-    }
-    selector.replaceChildren(...options);
-    configureSource();
+  // 候选列表只显示真实来源。输入值独立保存，迟到的请求不能覆盖用户刚输入的内容。
+  function setSources(jobs: string[]) {
+    const labels = new Set(jobs.filter((job) => job.trim()));
+    jobOptions.replaceChildren(...Array.from(labels, (job) => new Option(job, job)));
   }
 
   async function discover(reload: boolean) {
     sourceRequest?.abort();
     sourceRequest = new AbortController();
     const { signal } = sourceRequest;
+    const previous = jobInput.value;
+    const wasSuggested =
+      !!previous && Array.from(jobOptions.options).some((option) => option.value === previous);
     sourceInfo.hidden = true;
     try {
-      const result = await online.sources(calendar.range, signal);
+      const result = file
+        ? { jobs: await file.sources(calendar.range, signal), configured: true }
+        : await online.sources(calendar.range, signal);
       if (signal.aborted) return;
       unavailable = result.configured ? undefined : '当前未配置 Loki，可导入本地日志文件。';
-      setSources(result.jobs, true);
+      if (wasSuggested && jobInput.value === previous && !result.jobs.includes(previous))
+        jobInput.value = '';
+      setSources(result.jobs);
       if (unavailable) {
         sourceInfo.hidden = false;
         get('source-text').textContent = unavailable;
       }
     } catch (error) {
       if (signal.aborted) return;
+      setSources([]);
       unavailable = error instanceof TraceAccessError ? error.message : undefined;
       sourceInfo.hidden = false;
       get('source-text').textContent =
-        unavailable ?? '未能获取来源列表：' + messageOf(error) + ' 可手动输入来源或直接导入文件。';
+        unavailable ?? '未能获取来源列表：' + messageOf(error) + ' 可直接输入来源或清空查询全部。';
     }
     // 首次发现来源期间允许用户直接查询，迟到的发现结果不能重复提交或覆盖查询。
     if (initialQuery) {
@@ -143,13 +120,11 @@ export function mountTraceLog(root: HTMLElement): () => void {
   }
 
   function readScope(): TraceLogScope {
-    return { ...calendar.range, job: selectedJob() };
+    return { ...calendar.range, job: jobInput.value.trim() ? jobInput.value : undefined };
   }
 
   function resetFields() {
     form.reset();
-    selector.selectedIndex = 0;
-    configureSource();
     calendar.reset(!!file);
     get('services').replaceChildren();
     setMessage(formError);
@@ -222,7 +197,6 @@ export function mountTraceLog(root: HTMLElement): () => void {
     }
     const scope = readScope();
     const value = search.value.trim();
-    if (!custom.reportValidity()) return;
     if (active !== 'ranking' && traceIdPattern.test(value)) {
       if (/^0+$/.test(value)) return setMessage(formError, '请输入非全零的 traceId。');
       open(value.toLowerCase(), scope);
@@ -302,7 +276,7 @@ export function mountTraceLog(root: HTMLElement): () => void {
 
   function reset() {
     resetFields();
-    if (!file) void discover(false);
+    void discover(false);
     submit();
   }
 
@@ -311,10 +285,6 @@ export function mountTraceLog(root: HTMLElement): () => void {
     event.preventDefault();
     submit();
   };
-  selector.onchange = () => {
-    configureSource();
-    if (!custom.disabled) custom.focus();
-  };
   for (const button of tabs) {
     button.onclick = () => {
       selectTab(button.dataset.tab as Tab);
@@ -322,8 +292,8 @@ export function mountTraceLog(root: HTMLElement): () => void {
     };
   }
   refresh.onclick = () => {
-    if (!file) void discover(false);
-    submit();
+    if (file) submit();
+    else void discover(true);
   };
   get('retry').onclick = () => void discover(true);
   get('reset').onclick = reset;

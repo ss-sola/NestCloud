@@ -36,7 +36,7 @@
     },
     "/api/trace-logs/sources": {
       "get": {
-        "summary": "按时间范围发现来源",
+        "summary": "按时间范围发现实际有记录的来源",
         "parameters": [
           {
             "$ref": "#/components/parameters/startAtMs"
@@ -63,7 +63,9 @@
                       "type": "object",
                       "properties": {
                         "jobs": {
+                          "description": "所选时间范围内有记录的非空来源名称，不限制直接输入的值",
                           "type": "array",
+                          "uniqueItems": true,
                           "items": {
                             "type": "string"
                           }
@@ -72,17 +74,10 @@
                           "type": "boolean"
                         }
                       },
-                      "required": [
-                        "jobs",
-                        "configured"
-                      ]
+                      "required": ["jobs", "configured"]
                     }
                   },
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ]
+                  "required": ["code", "message", "data"]
                 }
               }
             }
@@ -182,16 +177,10 @@
                           }
                         }
                       },
-                      "required": [
-                        "list"
-                      ]
+                      "required": ["list"]
                     }
                   },
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ]
+                  "required": ["code", "message", "data"]
                 }
               }
             }
@@ -273,26 +262,14 @@
                                 "nullable": true
                               }
                             },
-                            "required": [
-                              "job",
-                              "traceId",
-                              "timestampNs",
-                              "durationMs",
-                              "status"
-                            ]
+                            "required": ["job", "traceId", "timestampNs", "durationMs", "status"]
                           }
                         }
                       },
-                      "required": [
-                        "list"
-                      ]
+                      "required": ["list"]
                     }
                   },
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ]
+                  "required": ["code", "message", "data"]
                 }
               }
             }
@@ -372,9 +349,7 @@
                               },
                               "kind": {
                                 "type": "string",
-                                "enum": [
-                                  "http"
-                                ]
+                                "enum": ["http"]
                               },
                               "operation": {
                                 "type": "string"
@@ -383,30 +358,17 @@
                                 "type": "integer"
                               }
                             },
-                            "required": [
-                              "job",
-                              "traceId",
-                              "timestampNs",
-                              "service",
-                              "kind"
-                            ]
+                            "required": ["job", "traceId", "timestampNs", "service", "kind"]
                           }
                         },
                         "truncated": {
                           "type": "boolean"
                         }
                       },
-                      "required": [
-                        "list",
-                        "truncated"
-                      ]
+                      "required": ["list", "truncated"]
                     }
                   },
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ]
+                  "required": ["code", "message", "data"]
                 }
               }
             }
@@ -512,17 +474,10 @@
                           "pattern": "^[0-9]{1,19}$"
                         }
                       },
-                      "required": [
-                        "list",
-                        "truncated"
-                      ]
+                      "required": ["list", "truncated"]
                     }
                   },
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ]
+                  "required": ["code", "message", "data"]
                 }
               }
             }
@@ -577,16 +532,10 @@
                           "type": "string"
                         }
                       },
-                      "required": [
-                        "message"
-                      ]
+                      "required": ["message"]
                     }
                   },
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ]
+                  "required": ["code", "message", "data"]
                 }
               }
             }
@@ -631,11 +580,7 @@
                   "nullable": true
                 }
               },
-              "required": [
-                "code",
-                "message",
-                "data"
-              ]
+              "required": ["code", "message", "data"]
             }
           }
         }
@@ -753,9 +698,7 @@
         "required": false,
         "schema": {
           "type": "string",
-          "enum": [
-            "http"
-          ]
+          "enum": ["http"]
         }
       },
       "rangeMinutes": {
