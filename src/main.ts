@@ -1,6 +1,7 @@
 import { AppModule } from './app.module';
 import { bootstrap, ConfigKeys, getConfig } from '@nest-cloud/sdk';
 import { ConfigServiceConfig } from './validate.config';
+import { ObservabilityGuard } from './guards/observability.guard';
 import { ControlPlaneAuthGuard } from './guards/control-plane-auth.guard';
 import { CONSOLE_API_PREFIX, CONSOLE_ROOT } from './constants/control-plane-session.constants';
 import type { NextFunction, Request, Response } from 'express';
@@ -18,5 +19,7 @@ void bootstrap({
     });
     const token = getConfig<string>(ConfigKeys.ControlPlaneToken, '', false);
     if (token) app.useGlobalGuards(new ControlPlaneAuthGuard(token));
+    app.useGlobalGuards(new ObservabilityGuard());
+    app.enableShutdownHooks();
   },
 });

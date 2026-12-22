@@ -111,9 +111,9 @@ function renderOverview() {
   elementById('discoverMetricCount').textContent =
     `${registryOverview.metrics?.discoverCount ?? 0} / ${registryOverview.metrics?.discoverMissCount ?? 0}`;
   elementById('registryLatestHeartbeat').textContent =
-    `最近心跳：${formatDateTime(registryOverview.latestHeartbeatAt)}`;
+    `最近心跳 ${registryOverview.latestHeartbeatAt ? formatDateTime(registryOverview.latestHeartbeatAt) : '—'}`;
   elementById('registryLastChangeAt').textContent =
-    `最近变更：${formatDateTime(registryOverview.latestChangeAt)}`;
+    `最近变更 ${registryOverview.latestChangeAt ? formatDateTime(registryOverview.latestChangeAt) : '—'}`;
   elementById<HTMLInputElement>('registrySearchInput').value = registryQuery.search;
   elementById<HTMLSelectElement>('registryAuditLimit').value = String(registryQuery.auditLimit);
 }
@@ -166,7 +166,7 @@ function renderServiceTable() {
           }
         </div>
       </td>
-      <td>${formatDateTime(service.latestHeartbeatAt)}</td>
+      <td>${service.latestHeartbeatAt ? formatDateTime(service.latestHeartbeatAt) : '—'}</td>
       <td><button class="btn btn-sm btn-outline-primary registry-view-service" data-name="${escapeHtml(service.name)}">查看实例</button></td>
     `;
     tbody.appendChild(tr);

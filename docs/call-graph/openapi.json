@@ -1,0 +1,670 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "NestCloud 接口调用图",
+    "version": "1.0.0",
+    "description": "先在同源控制台验证控制面令牌，后续请求携带会话 Cookie。静态分析只接收部署方登记的项目 ID。实时探针需再验证独立令牌。"
+  },
+  "servers": [
+    {
+      "url": "/public"
+    }
+  ],
+  "security": [
+    {
+      "consoleSession": []
+    }
+  ],
+  "paths": {
+    "/api/control-plane/session": {
+      "post": {
+        "summary": "建立控制台会话",
+        "security": [
+          {
+            "controlToken": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "成功，接收 Set-Cookie"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/observability/probe-session": {
+      "post": {
+        "summary": "在当前会话中授权探针",
+        "parameters": [
+          {
+            "name": "X-Call-Graph-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "password"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "授权成功"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/call-graph/projects": {
+      "get": {
+        "summary": "列出项目及当前会话的活动探针",
+        "responses": {
+          "200": {
+            "description": "执行成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "probeEnabled": {
+                          "type": "boolean"
+                        },
+                        "list": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "从 projects 取得的项目 ID，禁止传文件路径"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "probeEnabled": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "probeEnabled"
+                            ]
+                          }
+                        },
+                        "activeSession": {
+                          "type": "object",
+                          "properties": {
+                            "sessionId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "project": {
+                              "type": "string",
+                              "description": "从 projects 取得的项目 ID，禁止传文件路径"
+                            },
+                            "port": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "sessionId",
+                            "project"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "enabled",
+                        "probeEnabled",
+                        "list"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/call-graph/scan": {
+      "post": {
+        "summary": "扫描项目接口",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string",
+                    "description": "从 projects 取得的项目 ID，禁止传文件路径"
+                  }
+                },
+                "required": [
+                  "project"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "执行成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "description": "业务状态码"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "说明"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "framework": {
+                          "type": "string",
+                          "enum": [
+                            "koa",
+                            "nestjs",
+                            "unknown"
+                          ],
+                          "description": "扫描时选定的项目框架"
+                        },
+                        "entry": {
+                          "type": "string",
+                          "description": "项目内相对启动入口；可在构建完成前识别"
+                        },
+                        "workerEntries": {
+                          "type": "array",
+                          "description": "扫描确认的项目内独立 BullMQ Worker 启动入口",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "routes": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Route"
+                          }
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "扫描提示"
+                          }
+                        },
+                        "project": {
+                          "type": "string",
+                          "description": "从 projects 取得的项目 ID，禁止传文件路径"
+                        }
+                      },
+                      "required": [
+                        "framework",
+                        "workerEntries",
+                        "routes",
+                        "warnings",
+                        "project"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/call-graph/graph": {
+      "post": {
+        "summary": "解析接口静态调用图",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string",
+                    "description": "从 projects 取得的项目 ID，禁止传文件路径"
+                  },
+                  "routeId": {
+                    "type": "string",
+                    "description": "扫描结果中的接口 ID"
+                  }
+                },
+                "required": [
+                  "project",
+                  "routeId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "执行成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "description": "业务状态码"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "说明"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "nodes": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Method"
+                          }
+                        },
+                        "edges": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "from": {
+                                "type": "string",
+                                "description": "调用方 ID"
+                              },
+                              "to": {
+                                "type": "string",
+                                "description": "被调用方 ID"
+                              }
+                            },
+                            "required": [
+                              "from",
+                              "to"
+                            ]
+                          }
+                        },
+                        "roots": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "入口方法 ID"
+                          }
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "解析提示"
+                          }
+                        }
+                      },
+                      "required": [
+                        "nodes",
+                        "edges",
+                        "roots",
+                        "warnings"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/call-graph/start": {
+      "post": {
+        "summary": "启动目标项目的探针进程",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string",
+                    "description": "从 projects 取得的项目 ID，禁止传文件路径"
+                  },
+                  "routeId": {
+                    "type": "string",
+                    "description": "可选，指定后只采集选中的接口"
+                  }
+                },
+                "required": [
+                  "project"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "执行成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "description": "业务状态码"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "说明"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "sessionId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "description": "启动探针返回的会话 ID"
+                        }
+                      },
+                      "required": [
+                        "sessionId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "需要已授权的探针会话。收到 X-Probe-Authorization 为 required 的 403 时先验证探针令牌。"
+      }
+    },
+    "/api/call-graph/stop": {
+      "post": {
+        "summary": "停止当前账号的探针进程",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "启动探针返回的会话 ID"
+                  }
+                },
+                "required": [
+                  "sessionId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "执行成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "description": "业务状态码"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "说明"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "ok": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "ok"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "需要已授权的探针会话。收到 X-Probe-Authorization 为 required 的 403 时先验证探针令牌。"
+      }
+    },
+    "/api/call-graph/events": {
+      "get": {
+        "summary": "订阅和续读请求事件",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "启动探针返回的会话 ID"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "已收到的最后序号，默认为 0",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "每行一个事件。按 requestId 合并请求、方法、队列和响应。空行表示历史发送完毕或保活。终止事件后关闭响应。",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "{\"type\":\"request\",\"requestId\":\"example-request\",\"routeId\":\"GET /items/:id\",\"method\":\"GET\",\"path\":\"/items/42\",\"startedAt\":1795435200000,\"requestHeaders\":{\"accept\":\"application/json\"},\"parameters\":{\"query\":{}},\"seq\":3}\n{\"type\":\"requestParams\",\"requestId\":\"example-request\",\"parameters\":{\"path\":{\"id\":\"42\"}},\"seq\":4}\n{\"type\":\"end\",\"requestId\":\"example-request\",\"status\":200,\"durationMs\":8,\"dropped\":0,\"responseHeaders\":{\"content-type\":\"application/json\"},\"responseBody\":{\"id\":42},\"seq\":5}\n"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "需要已授权的探针会话。收到 X-Probe-Authorization 为 required 的 403 时先验证探针令牌。"
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "controlToken": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "consoleSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "system.sid",
+        "description": "可通过 SessionCookieName 调整 Cookie 名称。请求须来自同源控制台。"
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "失败，具体原因见 message 字段",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "integer",
+                  "description": "业务状态码"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "说明"
+                },
+                "data": {
+                  "nullable": true
+                }
+              },
+              "required": [
+                "code",
+                "message",
+                "data"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Method": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "源码方法或 BullMQ 节点的标识"
+          },
+          "name": {
+            "type": "string",
+            "description": "方法显示名"
+          },
+          "anonymous": {
+            "type": "boolean",
+            "description": "由源码识别的匿名函数，画布自动折叠该节点"
+          },
+          "computationOnly": {
+            "type": "boolean",
+            "description": "所选接口的源码分析确认此方法及其已解析的调用均为同步内存计算。未知或者缺失时保留显示。"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "queue",
+              "worker"
+            ],
+            "description": "BullMQ 入队或 Worker 执行节点"
+          },
+          "file": {
+            "type": "string",
+            "description": "项目相对路径；BullMQ 节点显示 BullMQ"
+          },
+          "line": {
+            "type": "integer",
+            "description": "源码行号，从 1 开始；BullMQ 节点为 0"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "file",
+          "line"
+        ]
+      },
+      "Route": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "接口 ID"
+          },
+          "method": {
+            "type": "string",
+            "description": "HTTP 方法或 ALL"
+          },
+          "path": {
+            "type": "string",
+            "description": "匹配路径模板"
+          },
+          "file": {
+            "type": "string",
+            "description": "路由声明相对文件"
+          },
+          "line": {
+            "type": "integer",
+            "description": "路由声明行号"
+          }
+        },
+        "required": [
+          "id",
+          "method",
+          "path",
+          "file",
+          "line"
+        ]
+      }
+    }
+  }
+}

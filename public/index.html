@@ -3,108 +3,335 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>配置与注册中心</title>
+    <title>NestCloud 控制台</title>
 
-    <link
-      rel="stylesheet"
-      href="./vendor/bootstrap/bootstrap.min.css"
-    />
+    <link rel="stylesheet" href="./vendor/bootstrap/bootstrap.min.css" />
     <!-- 引入 Monaco Editor -->
-    <link
-      rel="stylesheet"
-      href="./vendor/monaco-editor/min/vs/editor/editor.main.css"
-    />
+    <link rel="stylesheet" href="./vendor/monaco-editor/min/vs/editor/editor.main.css" />
     <link rel="stylesheet" href="./css/style.css" />
+    <link rel="stylesheet" href="./css/admin.css" />
+    <link rel="stylesheet" href="./css/graph.css" />
+    <link rel="stylesheet" href="./css/trace-log.css" />
+    <link rel="stylesheet" href="./css/trace-views.css" />
+    <link rel="stylesheet" href="./css/call-graph.css" />
   </head>
   <body>
-    <!-- 侧边栏 -->
-    <div class="sidebar">
-      <div class="sidebar-header">
-        <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="切换侧边栏">☰</button>
-        <span class="sidebar-title">配置与注册中心</span>
-      </div>
-      <div class="sidebar-menu">
-        <div class="menu-group">
-          <div class="menu-group-title">系统管理</div>
-          <div class="menu-item" id="serverMenu">
-            <i>📊</i>
-            <span>注册中心</span>
-          </div>
-          <div class="menu-item" id="monitorMenu">
-            <i>📈</i>
-            <span>服务监控</span>
-          </div>
-          <div class="menu-item" id="configMenu">
-            <i>⚙️</i>
-            <span>配置管理</span>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 主内容区 -->
-    <div class="main-content"></div>
+    <svg aria-hidden="true" class="nc-symbols" xmlns="http://www.w3.org/2000/svg">
+      <symbol viewBox="0 0 24 24" id="nc-logo">
+        <path d="M7 18H6a4.5 4.5 0 0 1-.7-8.95A6.9 6.9 0 0 1 18.6 8a5.1 5.1 0 0 1-.2 10H17" />
+        <path
+          d="m8.25 15 3.75-2.5L15.75 15v4L12 21.5 8.25 19zM8.25 15 12 17.5 15.75 15M12 17.5v4"
+        />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="nc-panel">
+        <rect x="3" y="4" width="18" height="16" rx="3" />
+        <path d="M9 4v16m7-11-3 3 3 3" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="nc-refresh">
+        <path d="M20 5v5h-5M4 19v-5h5M19.7 10a8 8 0 0 0-13.6-4M4.3 14a8 8 0 0 0 13.6 4" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="nc-plus"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol viewBox="0 0 24 24" id="nc-upload">
+        <path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="nc-file">
+        <path
+          d="M6 3h8l5 5v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5c0-1.1.9-2 2-2Zm7 0v6h6M8 13h7M8 17h5"
+        />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="nc-search">
+        <circle cx="10.5" cy="10.5" r="7" />
+        <path d="m16 16 5 5" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="nc-service">
+        <rect x="3" y="3" width="18" height="7" rx="2" />
+        <rect x="3" y="14" width="18" height="7" rx="2" />
+        <path d="M7 6.5h.01M7 17.5h.01" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="nc-nodes">
+        <path d="M8 18H5a2 2 0 0 1-2-2V8h5M16 6h3a2 2 0 0 1 2 2v8h-5M12 8v8" />
+        <rect x="8" y="3" width="8" height="5" rx="1.5" />
+        <rect x="8" y="16" width="8" height="5" rx="1.5" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="nc-activity"><path d="M2 12h5l3-8 4 16 3-8h5" /></symbol>
+      <symbol viewBox="0 0 24 24" id="nc-storage">
+        <ellipse cx="12" cy="5" rx="8" ry="3" />
+        <path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="nc-check">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m8 12 3 3 5-6" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="nc-draft">
+        <path d="m15 5 4 4M5 15 17 3a2.83 2.83 0 0 1 4 4L9 19l-5 1z" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="nc-warning">
+        <path d="M10 4a2.3 2.3 0 0 1 4 0l8 14a2 2 0 0 1-2 3H4a2 2 0 0 1-2-3zM12 9v4m0 3v.5" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="nc-settings">
+        <path d="M4 7h6m4 0h6M4 17h3m4 0h9" />
+        <circle cx="12" cy="7" r="2" />
+        <circle cx="9" cy="17" r="2" />
+      </symbol>
+      <symbol viewBox="0 0 24 24" id="nc-graph">
+        <rect x="2" y="9" width="6" height="6" rx="1.5" />
+        <rect x="16" y="3" width="6" height="6" rx="1.5" />
+        <rect x="16" y="15" width="6" height="6" rx="1.5" />
+        <path d="M8 12h4m4-6h-2a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+      </symbol>
+    </svg>
+    <aside class="sidebar" aria-label="NestCloud">
+      <header class="sidebar-header">
+        <span class="nc-brand"
+          ><svg aria-hidden="true" class="nc-icon"><use href="#nc-logo"></use></svg
+          ><span>NestCloud</span></span
+        >
+        <button
+          class="sidebar-toggle"
+          id="sidebarToggle"
+          type="button"
+          aria-label="切换侧边栏"
+          aria-controls="sidebarMenu"
+          aria-expanded="true"
+          title="切换侧边栏"
+        >
+          <svg aria-hidden="true" class="nc-icon"><use href="#nc-panel"></use></svg>
+        </button>
+      </header>
+      <nav class="sidebar-menu" id="sidebarMenu" aria-label="控制台">
+        <section class="menu-group" aria-labelledby="platformNav">
+          <h2 class="menu-group-title" id="platformNav">平台管理</h2>
+          <a
+            class="menu-item"
+            id="serverMenu"
+            href="#registry"
+            aria-label="注册中心"
+            title="注册中心"
+            ><svg aria-hidden="true" class="nc-icon"><use href="#nc-service"></use></svg
+            ><span>注册中心</span></a
+          >
+          <a
+            class="menu-item"
+            id="monitorMenu"
+            href="#monitor"
+            aria-label="服务监控"
+            title="服务监控"
+            ><svg aria-hidden="true" class="nc-icon"><use href="#nc-activity"></use></svg
+            ><span>服务监控</span></a
+          >
+          <a class="menu-item" id="configMenu" href="#config" aria-label="配置管理" title="配置管理"
+            ><svg aria-hidden="true" class="nc-icon"><use href="#nc-settings"></use></svg
+            ><span>配置管理</span></a
+          >
+        </section>
+        <section class="menu-group" aria-labelledby="diagnosisNav">
+          <h2 class="menu-group-title" id="diagnosisNav">链路诊断</h2>
+          <a
+            class="menu-item"
+            id="traceLogMenu"
+            href="#trace-log"
+            aria-label="集中日志"
+            title="集中日志"
+            ><svg aria-hidden="true" class="nc-icon"><use href="#nc-search"></use></svg
+            ><span>集中日志</span></a
+          >
+          <a
+            class="menu-item"
+            id="callGraphMenu"
+            href="#call-graph"
+            aria-label="接口调用图"
+            title="接口调用图"
+            ><svg aria-hidden="true" class="nc-icon"><use href="#nc-graph"></use></svg
+            ><span>接口调用图</span></a
+          >
+        </section>
+      </nav>
+    </aside>
+    <main class="main-content"></main>
     <template id="serviceMonitorTemplate">
-      <section class="card border-0 shadow-sm service-monitor">
-        <div class="card-body">
-          <header class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
-            <div>
-              <h1 class="h4 mb-1">服务监控</h1>
-                <p class="text-secondary mb-0">进程 CPU 以单个逻辑核满载为 100%</p>
-            </div>
-            <button class="btn btn-outline-secondary btn-sm" type="button" data-monitor-refresh>刷新</button>
-          </header>
-          <p class="text-secondary small" role="status" data-monitor-status></p>
-          <dl class="monitor-summary" aria-label="监控概览">
-            <div><dt>服务数</dt><dd data-monitor-services>—</dd></div>
-            <div><dt>实例数</dt><dd data-monitor-instances>—</dd></div>
-            <div class="monitor-summary-ok"><dt>采集正常</dt><dd data-monitor-available>—</dd></div>
-            <div class="monitor-summary-high"><dt>持续高占用</dt><dd data-monitor-high-usage>—</dd><small data-monitor-high-usage-policy></small></div>
-          </dl>
-            <div class="d-flex flex-wrap gap-3 mb-3">
-              <label class="form-label mb-0">
-                服务
-                <select class="form-select form-select-sm" data-monitor-service>
-                  <option value="">全部服务</option>
-                </select>
-              </label>
-              <label class="form-label mb-0">
-                每页实例
-                <select class="form-select form-select-sm" data-monitor-page-size>
-                  <option value="5">5</option>
-                  <option value="10" selected>10</option>
-                  <option value="20">20</option>
-                  <option value="50">50</option>
-                </select>
-              </label>
-            </div>
-          <div class="table-responsive monitor-table-wrap">
-            <table class="table table-hover align-middle mb-0 monitor-table">
-              <thead>
-                <tr>
-                    <th scope="col"><button type="button" class="btn btn-sm text-nowrap px-0 fw-semibold" data-monitor-sort="name">服务</button></th>
-                    <th scope="col"><button type="button" class="btn btn-sm text-nowrap px-0 fw-semibold" data-monitor-sort="address">实例地址</button></th>
-                    <th scope="col"><button type="button" class="btn btn-sm text-nowrap px-0 fw-semibold" data-monitor-sort="status">采集状态</button></th>
-                    <th scope="col"><button type="button" class="btn btn-sm text-nowrap px-0 fw-semibold" data-monitor-sort="cpu">进程 CPU</button></th>
-                    <th scope="col"><button type="button" class="btn btn-sm text-nowrap px-0 fw-semibold" data-monitor-sort="cores">逻辑核心</button></th>
-                    <th scope="col"><button type="button" class="btn btn-sm text-nowrap px-0 fw-semibold" data-monitor-sort="systemMemory">系统内存占用</button></th>
-                    <th scope="col"><button type="button" class="btn btn-sm text-nowrap px-0 fw-semibold" data-monitor-sort="diskTotal">磁盘总量</button></th>
-                    <th scope="col"><button type="button" class="btn btn-sm text-nowrap px-0 fw-semibold" data-monitor-sort="diskUsed">磁盘已用</button></th>
-                    <th scope="col"><button type="button" class="btn btn-sm text-nowrap px-0 fw-semibold" data-monitor-sort="rss">进程内存（RSS）</button></th>
-                    <th scope="col"><button type="button" class="btn btn-sm text-nowrap px-0 fw-semibold" data-monitor-sort="heap">堆内存 已用 / 分配</button></th>
-                    <th scope="col"><button type="button" class="btn btn-sm text-nowrap px-0 fw-semibold" data-monitor-sort="time">采集时间</button></th>
-                </tr>
-              </thead>
-              <tbody data-monitor-body></tbody>
-            </table>
+      <section class="service-monitor">
+        <header class="content-header">
+          <h1>服务监控</h1>
+          <div class="nc-header-actions">
+            <span class="nc-header-note" role="status" data-monitor-status></span>
+            <button type="button" class="btn btn-outline-secondary" data-monitor-refresh>
+              <svg aria-hidden="true" class="nc-icon"><use href="#nc-refresh"></use></svg>刷新
+            </button>
           </div>
-            <nav class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3" aria-label="服务实例分页">
+        </header>
+        <div class="content-body">
+          <dl class="nc-summary monitor-summary" aria-label="监控概览">
+            <div>
+              <dt>
+                <svg aria-hidden="true" class="nc-icon"><use href="#nc-service"></use></svg>服务数
+              </dt>
+              <dd data-monitor-services>—</dd>
+            </div>
+            <div>
+              <dt>
+                <svg aria-hidden="true" class="nc-icon"><use href="#nc-nodes"></use></svg>实例数
+              </dt>
+              <dd data-monitor-instances>—</dd>
+            </div>
+            <div class="monitor-summary-ok">
+              <dt>
+                <svg aria-hidden="true" class="nc-icon"><use href="#nc-check"></use></svg>采集正常
+              </dt>
+              <dd data-monitor-available>—</dd>
+            </div>
+            <div class="monitor-summary-high">
+              <dt>
+                <svg aria-hidden="true" class="nc-icon"><use href="#nc-warning"></use></svg
+                >持续高占用
+              </dt>
+              <dd data-monitor-high-usage>—</dd>
+              <small data-monitor-high-usage-policy></small>
+            </div>
+          </dl>
+          <section class="card">
+            <header class="card-header">
+              <div>
+                <h2 class="card-title">实例资源</h2>
+                <p class="nc-section-note">进程 CPU 使用率以单个逻辑核满载为 100%</p>
+              </div>
+              <div class="monitor-filters">
+                <label class="form-label mb-0">
+                  服务
+                  <select class="form-select form-select-sm" data-monitor-service>
+                    <option value="">全部服务</option>
+                  </select>
+                </label>
+                <label class="form-label mb-0">
+                  每页实例
+                  <select class="form-select form-select-sm" data-monitor-page-size>
+                    <option value="5">5</option>
+                    <option value="10" selected>10</option>
+                    <option value="20">20</option>
+                    <option value="50">50</option>
+                  </select>
+                </label>
+              </div>
+            </header>
+            <div class="table-responsive monitor-table-wrap">
+              <table class="table table-hover align-middle mb-0 monitor-table">
+                <thead>
+                  <tr>
+                    <th scope="col">
+                      <button
+                        type="button"
+                        class="btn btn-sm text-nowrap px-0 fw-semibold"
+                        data-monitor-sort="name"
+                      >
+                        服务
+                      </button>
+                    </th>
+                    <th scope="col">
+                      <button
+                        type="button"
+                        class="btn btn-sm text-nowrap px-0 fw-semibold"
+                        data-monitor-sort="address"
+                      >
+                        实例地址
+                      </button>
+                    </th>
+                    <th scope="col">
+                      <button
+                        type="button"
+                        class="btn btn-sm text-nowrap px-0 fw-semibold"
+                        data-monitor-sort="status"
+                      >
+                        采集状态
+                      </button>
+                    </th>
+                    <th scope="col">
+                      <button
+                        type="button"
+                        class="btn btn-sm text-nowrap px-0 fw-semibold"
+                        data-monitor-sort="cpu"
+                      >
+                        进程 CPU
+                      </button>
+                    </th>
+                    <th scope="col">
+                      <button
+                        type="button"
+                        class="btn btn-sm text-nowrap px-0 fw-semibold"
+                        data-monitor-sort="cores"
+                      >
+                        逻辑核心
+                      </button>
+                    </th>
+                    <th scope="col">
+                      <button
+                        type="button"
+                        class="btn btn-sm text-nowrap px-0 fw-semibold"
+                        data-monitor-sort="systemMemory"
+                      >
+                        系统内存占用
+                      </button>
+                    </th>
+                    <th scope="col">
+                      <button
+                        type="button"
+                        class="btn btn-sm text-nowrap px-0 fw-semibold"
+                        data-monitor-sort="diskTotal"
+                      >
+                        磁盘总量
+                      </button>
+                    </th>
+                    <th scope="col">
+                      <button
+                        type="button"
+                        class="btn btn-sm text-nowrap px-0 fw-semibold"
+                        data-monitor-sort="diskUsed"
+                      >
+                        磁盘已用
+                      </button>
+                    </th>
+                    <th scope="col">
+                      <button
+                        type="button"
+                        class="btn btn-sm text-nowrap px-0 fw-semibold"
+                        data-monitor-sort="rss"
+                      >
+                        进程内存（RSS）
+                      </button>
+                    </th>
+                    <th scope="col">
+                      <button
+                        type="button"
+                        class="btn btn-sm text-nowrap px-0 fw-semibold"
+                        data-monitor-sort="heap"
+                      >
+                        堆内存 已用 / 分配
+                      </button>
+                    </th>
+                    <th scope="col">
+                      <button
+                        type="button"
+                        class="btn btn-sm text-nowrap px-0 fw-semibold"
+                        data-monitor-sort="time"
+                      >
+                        采集时间
+                      </button>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody data-monitor-body></tbody>
+              </table>
+            </div>
+            <nav class="nc-pager" aria-label="服务实例分页">
               <span class="small text-secondary" data-monitor-pagination role="status"></span>
               <div class="btn-group btn-group-sm">
-                <button class="btn btn-outline-secondary" type="button" data-monitor-prev disabled>上一页</button>
-                <button class="btn btn-outline-secondary" type="button" data-monitor-next disabled>下一页</button>
+                <button class="btn btn-outline-secondary" type="button" data-monitor-prev disabled>
+                  上一页
+                </button>
+                <button class="btn btn-outline-secondary" type="button" data-monitor-next disabled>
+                  下一页
+                </button>
               </div>
             </nav>
+          </section>
         </div>
       </section>
     </template>
@@ -112,11 +339,24 @@
     <div class="loading-overlay" id="loadingOverlay">
       <div class="spinner"></div>
     </div>
-    <dialog id="controlPlaneAuth" class="control-plane-dialog" aria-labelledby="controlPlaneAuthTitle">
+    <dialog
+      id="controlPlaneAuth"
+      class="control-plane-dialog"
+      aria-labelledby="controlPlaneAuthTitle"
+      aria-describedby="controlPlaneAuthHint"
+    >
       <form id="controlPlaneAuthForm" method="dialog">
+        <span class="nc-brand"
+          ><svg aria-hidden="true" class="nc-icon"><use href="#nc-logo"></use></svg
+          ><span>NestCloud</span></span
+        >
         <h1 id="controlPlaneAuthTitle">进入控制台</h1>
+        <p class="nc-dialog-note" id="controlPlaneAuthHint">
+          输入控制面令牌，在本次浏览器会话内保持登录。
+        </p>
         <label for="controlPlaneAuthToken" class="form-label">访问令牌</label>
         <input
+          placeholder="输入访问令牌"
           id="controlPlaneAuthToken"
           type="password"
           class="form-control"
@@ -125,7 +365,53 @@
           required
         />
         <p id="controlPlaneAuthStatus" class="control-plane-dialog-status" role="status"></p>
-        <button id="controlPlaneAuthSubmit" type="submit" class="btn control-plane-dialog-submit">验证</button>
+        <button
+          id="controlPlaneAuthSubmit"
+          type="submit"
+          class="btn btn-primary control-plane-dialog-submit"
+        >
+          验证
+        </button>
+      </form>
+    </dialog>
+    <dialog
+      id="probeAuth"
+      class="control-plane-dialog"
+      aria-labelledby="probeAuthTitle"
+      aria-describedby="probeAuthHint"
+    >
+      <form id="probeAuthForm">
+        <span class="nc-brand"
+          ><svg aria-hidden="true" class="nc-icon"><use href="#nc-logo"></use></svg
+          ><span>NestCloud</span></span
+        >
+        <h1 id="probeAuthTitle">授权运行探针</h1>
+        <p class="nc-dialog-note" id="probeAuthHint">
+          探针会执行目标项目的入口，请使用独立的探针令牌授权。
+        </p>
+        <label for="probeAuthToken" class="form-label">探针令牌</label>
+        <input
+          placeholder="输入探针令牌"
+          id="probeAuthToken"
+          type="password"
+          class="form-control"
+          autocomplete="off"
+          aria-describedby="probeAuthStatus"
+          required
+        />
+        <p id="probeAuthStatus" class="control-plane-dialog-status" role="status"></p>
+        <div class="d-flex gap-2">
+          <button type="button" id="probeAuthCancel" class="btn btn-outline-secondary text-nowrap">
+            取消
+          </button>
+          <button
+            id="probeAuthSubmit"
+            type="submit"
+            class="btn btn-primary control-plane-dialog-submit"
+          >
+            验证
+          </button>
+        </div>
       </form>
     </dialog>
     <!-- 引入必要的JS库 -->

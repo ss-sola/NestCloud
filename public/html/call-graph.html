@@ -1,0 +1,99 @@
+<section class="nc-call-graph" aria-label="接口调用图">
+  <header class="cg-header nc-workspace-header">
+    <div class="cg-title">
+      <h1>接口调用图</h1>
+      <div class="cg-route-description" data-route-description hidden>
+        <span data-project-name></span>
+        <span data-route-method class="cg-verb"></span>
+        <code data-route-path></code>
+        <span data-route-file></span>
+      </div>
+    </div>
+    <div class="cg-actions">
+      <button
+        type="button"
+        class="btn btn-sm btn-outline-primary"
+        data-switch
+        aria-haspopup="dialog"
+        hidden
+      >
+        切换接口
+      </button>
+      <button type="button" class="btn btn-sm btn-primary" data-probe disabled>启动探针</button>
+      <button
+        type="button"
+        class="btn btn-sm btn-outline-secondary"
+        data-fullscreen
+        aria-pressed="false"
+      >
+        全屏
+      </button>
+    </div>
+  </header>
+  <div data-project-loading class="cg-notice" role="status">正在加载项目…</div>
+  <div data-error class="alert alert-danger mb-0" role="alert" hidden></div>
+  <button type="button" class="btn btn-sm btn-outline-primary align-self-start" data-retry hidden>
+    重新加载项目
+  </button>
+  <div data-probe-status class="cg-session" role="status" hidden></div>
+  <div data-probe-errors class="alert alert-warning mb-0" role="alert" hidden>
+    <span data-probe-message></span>
+    <button type="button" class="btn btn-sm btn-outline-secondary ms-2" data-reconnect hidden>
+      重新连接
+    </button>
+  </div>
+  <details data-warnings class="cg-warnings" hidden>
+    <summary></summary>
+    <ul></ul>
+  </details>
+  <div data-chooser-container class="cg-catalog-container">
+    <section data-chooser class="cg-chooser">
+      <div class="cg-picker-title" data-picker-title hidden>
+        <h2 class="h6 mb-0">选择接口</h2>
+        <button type="button" data-close-picker class="btn btn-sm btn-outline-secondary">
+          关闭
+        </button>
+      </div>
+      <form data-scan class="cg-scan">
+        <label for="cg-project">项目</label>
+        <select
+          id="cg-project"
+          data-project
+          class="form-select form-select-sm"
+          required
+          disabled
+        ></select>
+        <button type="submit" data-scan-button class="btn btn-primary btn-sm" disabled>
+          <svg aria-hidden="true" class="nc-icon"><use href="#nc-graph"></use></svg
+          ><span data-scan-label>扫描接口</span>
+        </button>
+      </form>
+      <p data-project-hint class="text-secondary small mb-0" hidden></p>
+      <div data-catalog hidden class="cg-catalog">
+        <div class="cg-catalog-header">
+          <h2 class="h6 mb-0">项目接口</h2>
+          <span class="small text-secondary" data-count aria-live="polite"></span>
+          <input
+            type="search"
+            data-search
+            aria-label="搜索接口"
+            class="form-control form-control-sm"
+            placeholder="搜索方法、路径或源码位置"
+          />
+        </div>
+        <div data-list class="cg-list" aria-label="接口列表"></div>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-more hidden>
+          显示更多接口
+        </button>
+      </div>
+    </section>
+  </div>
+  <div data-requests class="cg-requests" hidden>
+    <label for="cg-request">请求记录</label>
+    <select class="form-select form-select-sm" data-request id="cg-request"></select>
+    <span data-request-info></span>
+  </div>
+  <p data-analysis role="status" class="cg-notice" hidden>正在解析方法调用关系…</p>
+  <div data-graph class="cg-graph" hidden></div>
+  <dialog data-picker class="cg-picker" aria-label="选择项目和接口"></dialog>
+</section>
