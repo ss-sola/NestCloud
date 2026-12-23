@@ -1,7 +1,9 @@
 import { fetchControlPlane } from '../control-plane-auth.js';
 import { elementById } from '../utils.js';
 import {
+  compareMonitorNames,
   formatMonitorAddress,
+  formatMonitorName,
   getMonitorTablePage,
   monitorStatuses,
   type MonitorRow,
@@ -13,7 +15,6 @@ interface MonitorSnapshot {
   enabled: boolean;
   intervalMs: number;
   lastCompletedAt?: string;
-  registryUnavailable: boolean;
   storage: 'redis' | 'memory';
   highUsageCount?: number;
   highUsagePolicy?: {
@@ -67,7 +68,7 @@ function renderRows(body: HTMLTableSectionElement, rows: MonitorRow[], service: 
     const cell = placeholder.insertCell();
     cell.colSpan = 11;
     cell.className = 'text-secondary text-center py-4';
-    cell.textContent = service ? '所选服务暂无实例指标' : '暂无服务实例指标';
+    cell.textContent = service ? '所选服务暂无实例指标' : '等待在线实例上报资源指标';
     body.replaceChildren(placeholder);
     return;
   }
@@ -82,7 +83,7 @@ function renderRows(body: HTMLTableSectionElement, rows: MonitorRow[], service: 
       );
       const diskPercent = utilization(metrics?.diskUsedBytes, metrics?.diskTotalBytes);
       const cells = [
-        name,
+        formatMonitorName(name),
         formatMonitorAddress(instance),
         '',
         metrics?.cpuPercent == null ? '—' : `${numberFormat.format(metrics.cpuPercent)}%`,
@@ -204,12 +205,12 @@ export async function initServiceMonitorUI(): Promise<() => void> {
     const names = [...new Set(rows.map((row) => row.name))];
     if (tableOptions.service && !names.includes(tableOptions.service))
       names.push(tableOptions.service);
-    names.sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }));
+    names.sort(compareMonitorNames);
     const serialized = JSON.stringify(names);
     if (serialized === previousServices) return;
     serviceSelect.replaceChildren(
       new Option('全部服务', ''),
-      ...names.map((name) => new Option(name, name)),
+      ...names.map((name) => new Option(formatMonitorName(name), name)),
     );
     serviceSelect.value = tableOptions.service;
     previousServices = serialized;
@@ -242,8 +243,8 @@ export async function initServiceMonitorUI(): Promise<() => void> {
       const snapshot = result.data;
       refreshDelay = Math.min(snapshot.intervalMs, 10_000);
       status.textContent = snapshot.enabled
-        ? `采集周期 ${snapshot.intervalMs / 1000} 秒 · ${snapshot.storage === 'redis' ? 'Redis' : '内存'}${snapshot.registryUnavailable ? ' · 注册实例清单暂不可用' : ''}${snapshot.lastCompletedAt ? ` · 上轮完成 ${dateFormat.format(new Date(snapshot.lastCompletedAt))}` : ''}`
-        : '采集尚未启用，请检查注册中心的监控密钥和控制面鉴权配置。';
+        ? `上报周期 ${snapshot.intervalMs / 1000} 秒 · ${snapshot.storage === 'redis' ? 'Redis' : '内存'}${snapshot.lastCompletedAt ? ` · 最近接收 ${dateFormat.format(new Date(snapshot.lastCompletedAt))}` : ''}`
+        : '请配置控制面鉴权后启用服务监控。';
       rows = snapshot.list;
       renderSummary(snapshot);
       updateServices();

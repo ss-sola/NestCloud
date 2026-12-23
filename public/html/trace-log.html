@@ -1,0 +1,194 @@
+<section class="nc-trace-log" aria-label="集中日志">
+  <header class="nctl-top nc-workspace-header">
+    <h1>集中日志</h1>
+    <nav class="nctl-tabs" aria-label="日志视图" data-tabs>
+      <button type="button" data-tab="errors" aria-pressed="true">错误链路</button>
+      <button type="button" data-tab="ranking" aria-pressed="false">慢接口排行</button>
+      <button type="button" data-tab="files" aria-pressed="false" hidden>文件链路</button>
+    </nav>
+    <div class="nctl-actions" data-actions>
+      <input
+        type="file"
+        data-picker
+        aria-label="选择日志文件"
+        multiple
+        accept=".jsonl,.log,.ndjson,.json,.txt"
+        hidden
+      />
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-online hidden>
+        返回在线日志
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-cancel hidden>
+        取消导入
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-import>
+        <svg aria-hidden="true" class="nc-icon"><use href="#nc-upload"></use></svg>导入日志文件
+      </button>
+    </div>
+    <div class="nctl-actions nctl-detail-actions" data-detail-actions hidden>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-back>返回列表</button>
+      <code data-trace-id></code>
+      <span data-trace-meta></span>
+      <button type="button" class="btn btn-sm btn-outline-primary" data-export hidden>
+        导出链路
+      </button>
+    </div>
+  </header>
+  <div class="nctl-main" data-main>
+    <p class="nctl-info" data-file-info hidden></p>
+    <p class="nctl-info" data-import-status role="status" hidden></p>
+    <form class="nctl-box nctl-filters" data-filters aria-label="日志筛选">
+      <div class="nctl-source" data-job-picker>
+        <label for="nctl-source-input">日志来源</label>
+        <div class="nctl-source-field">
+          <input
+            id="nctl-source-input"
+            type="text"
+            role="combobox"
+            aria-expanded="false"
+            aria-controls="nctl-jobs"
+            aria-autocomplete="list"
+            class="form-control form-control-sm"
+            data-jobs
+            placeholder="全部来源"
+            title="选择或输入完整来源，清空查询全部"
+            maxlength="2048"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button
+            type="button"
+            class="nctl-source-clear"
+            data-job-clear
+            aria-label="清空日志来源"
+            title="清空日志来源"
+            hidden
+          >
+            <svg class="nc-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="nctl-source-toggle"
+            data-job-toggle
+            aria-label="展开日志来源"
+            aria-controls="nctl-jobs"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            tabindex="-1"
+          >
+            <svg class="nc-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 9 7 7 7-7" />
+            </svg>
+          </button>
+        </div>
+        <div class="nctl-source-popup" data-job-popup hidden>
+          <div role="listbox" id="nctl-jobs" aria-label="可用日志来源" data-job-options></div>
+          <p data-job-note role="status" hidden></p>
+        </div>
+      </div>
+      <label class="nctl-search">
+        <span data-input-label>服务名或 traceId</span>
+        <input
+          type="search"
+          class="form-control form-control-sm"
+          data-search
+          list="nctl-services"
+          placeholder="输入服务名或 32 位 traceId"
+          autocomplete="off"
+          spellcheck="false"
+        />
+      </label>
+      <datalist id="nctl-services" data-services></datalist>
+      <label class="nctl-status" data-status-field
+        >HTTP 状态码
+        <input
+          class="form-control form-control-sm"
+          type="number"
+          data-status
+          min="400"
+          max="599"
+          step="1"
+          placeholder="全部"
+        />
+      </label>
+      <label class="nctl-threshold" data-threshold-field hidden
+        >慢请求阈值 (ms)
+        <input
+          class="form-control form-control-sm"
+          type="number"
+          data-threshold
+          min="1"
+          max="86400000"
+          step="1"
+          value="1000"
+          required
+          disabled
+        />
+      </label>
+      <div class="nctl-period">
+        <label for="nctl-date">日期范围</label>
+        <button
+          type="button"
+          class="form-select form-select-sm"
+          id="nctl-date"
+          data-date
+          aria-haspopup="dialog"
+          aria-expanded="false"
+          aria-controls="nctl-calendar"
+        >
+          最近 24 小时
+        </button>
+        <div
+          id="nctl-calendar"
+          class="nctl-calendar"
+          data-calendar
+          role="dialog"
+          aria-label="选择日期范围"
+          hidden
+        >
+          <div class="nctl-month">
+            <button type="button" data-prev aria-label="上个月">‹</button>
+            <strong data-month aria-live="polite"></strong>
+            <button type="button" data-next aria-label="下个月">›</button>
+          </div>
+          <div class="nctl-days" aria-hidden="true">
+            <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span
+            ><span>六</span><span>日</span>
+          </div>
+          <div class="nctl-days" data-days></div>
+          <div class="nctl-calendar-footer">
+            <span data-date-hint role="status"></span>
+            <button type="button" class="btn btn-link btn-sm" data-clear-date>清除日期</button>
+          </div>
+        </div>
+      </div>
+      <div class="nctl-actions">
+        <button type="submit" class="btn btn-sm btn-primary" data-submit>
+          <svg aria-hidden="true" class="nc-icon"><use href="#nc-search"></use></svg>查询
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-reset>重置</button>
+      </div>
+    </form>
+    <div class="nctl-info nctl-advice" data-source-info hidden>
+      <span data-source-text></span>
+      <button type="button" data-retry class="btn btn-sm btn-outline-secondary">重新连接</button>
+    </div>
+    <p data-form-error class="nctl-error" role="alert" hidden></p>
+    <section class="nctl-box nctl-results" data-results>
+      <header class="nctl-result-head">
+        <h2 data-title>最近错误链路</h2>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-refresh>
+          <svg aria-hidden="true" class="nc-icon"><use href="#nc-refresh"></use></svg>刷新
+        </button>
+      </header>
+      <div class="nctl-table-host" data-list></div>
+      <nav data-pagination class="nctl-pager" aria-label="列表分页" hidden></nav>
+    </section>
+  </div>
+  <div class="nctl-detail" data-detail hidden>
+    <p class="nctl-info" data-trace-warning role="status" hidden></p>
+    <div class="nctl-detail-views" data-views></div>
+  </div>
+</section>

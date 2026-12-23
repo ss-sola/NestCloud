@@ -86,6 +86,8 @@ export const config = {
   value: '{}',
   language: 'json',
   fontSize: 14,
+  fontFamily: '"Cascadia Mono", Consolas, "SFMono-Regular", "Microsoft YaHei UI", monospace',
+  lineHeight: 22,
   tabSize: 2,
   insertSpaces: true,
   rulers: [80],

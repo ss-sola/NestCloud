@@ -1,6 +1,6 @@
 # NestCloud
 
-NestCloud 在同一个 Nest 应用中提供配置发布、配置拉取、服务注册、心跳和发现。管理控制台随服务一起提供。
+NestCloud 在同一个 Nest 应用中提供配置发布、拉取、服务注册、心跳、发现、服务监控、集中日志和接口调用图。管理控制台随服务一起构建与部署。
 
 ## 本地运行
 
@@ -25,12 +25,19 @@ pnpm start:dev
 
 示例配置使用端口 3001 和 API 前缀 `api`。控制台地址为 [http://localhost:3001/public/](http://localhost:3001/public/)，客户端将 `RegistryUrl` 设为 `["http://localhost:3001"]`。部署时从仓库根目录执行以下命令，并将 `public/` 与 `dist/` 同级保留。
 
-控制台的 TypeScript 源码位于 `console/`。`pnpm start:dev` 同时监听后端和控制台改动，修改控制台后刷新浏览器即可。`pnpm build:console` 编译浏览器模块到 `public/js/`，并将 pnpm 安装的 Bootstrap 和 Monaco 复制到 `public/vendor/`。完整构建也会执行这一步。部署时请复制构建后的整个 `public/` 目录。
+控制台的 TypeScript 源码位于 `console/`。`pnpm start:dev` 同时监听后端和控制台改动，修改控制台后刷新浏览器即可。`pnpm build:console` 编译浏览器模块到 `public/js/`，并将 pnpm 安装的 Bootstrap 和 Monaco 复制到 `public/vendor/`。完整构建也会执行这一步。部署时保留完整的 `public/`、`dist/` 和生产依赖。
 
 ```powershell
 pnpm build
 pnpm start:prod
 ```
+
+## 日志与调用图
+
+- [集中日志](http://localhost:3001/public/#trace-log) 支持在浏览器内导入 V1 日志文件。设置 `TraceLogLokiUrl` 后可按时间范围查询所有 V1 来源，选择来源即可筛选。[接入与查询](docs/trace-log/README.md)
+- [接口调用图](http://localhost:3001/public/#call-graph) 选择已在线的 NestCloud 自身或 SolaCloud 服务及接口，默认捕获下一次请求。连续监听可跟随最新请求或锁定一条请求查看实时调用、入参和耗时。[运行条件和配置](docs/call-graph/实现逻辑.md)
+
+在线日志与实时监听使用[控制台会话](docs/project/部署与可观测性.md#控制面鉴权)。两个页面沿用同一入口和端口。
 
 ## Docker 打包
 

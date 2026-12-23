@@ -2,7 +2,7 @@
   "name": "nestcloud",
   "version": "1.0.0",
   "private": true,
-  "description": "NestCloud 注册中心与配置中心",
+  "description": "NestCloud 注册、配置与可观测性控制台",
   "license": "UNLICENSED",
   "scripts": {
     "docker:build": "docker buildx bake --allow=fs.read=.. --file docker-bake.hcl --load",
@@ -40,7 +40,8 @@
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
-    "typeorm": "^1.1.3"
+    "typeorm": "^1.1.3",
+    "ws": "8.23.4"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.15",
@@ -49,9 +50,11 @@
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^26.6.6",
     "@types/supertest": "^7.2.1",
+    "@types/ws": "8.18.2",
     "@vitest/coverage-v8": "5.1.1",
     "bootstrap": "5.3.9",
     "husky": "^9.1.7",
+    "jsdom": "31.0.1",
     "lint-staged": "^17.6.1",
     "monaco-editor": "0.57.0",
     "oxfmt": "0.79.0",

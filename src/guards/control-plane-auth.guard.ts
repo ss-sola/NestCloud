@@ -4,7 +4,11 @@ import type { Request } from 'express';
 import { CONSOLE_API_PREFIX } from '../constants/control-plane-session.constants';
 
 export type ControlPlaneSessionRequest = Request & {
-  session: Request['session'] & { controlPlaneTokenDigest?: string };
+  session: Request['session'] & {
+    controlPlaneTokenDigest?: string;
+    observabilityOwner?: string;
+  };
+  verifiedConsoleSession?: boolean;
   verifiedControlPlaneTokenDigest?: string;
 };
 
@@ -28,6 +32,7 @@ export class ControlPlaneAuthGuard implements CanActivate {
       request.session?.controlPlaneTokenDigest === digest &&
       ControlPlaneAuthGuard.isSameOrigin(request)
     ) {
+      request.verifiedConsoleSession = true;
       return true;
     }
     throw new UnauthorizedException('控制面 Token 缺失或无效');

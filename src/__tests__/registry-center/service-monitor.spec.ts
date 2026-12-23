@@ -1,23 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getConfig } from '@nest-cloud/sdk';
-import type { ServiceMonitorFetchService } from '../../client/service-monitor-fetch.service';
-import type { RegistryService } from '../../registry-center/registry.service';
+import { randomUUID } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceMonitorCacheService } from '../../registry-center/monitor/service-monitor-cache.service';
 import { ServiceMonitorService } from '../../registry-center/monitor/service-monitor.service';
-import { CLEAR_TIMEOUT } from '../../registry-center/registry.constants';
+import type { ServiceMonitorCacheEntry } from '../../registry-center/monitor/service-monitor.types';
 
-vi.mock('@nest-cloud/sdk', async (importActual) => ({
-  ...(await importActual<typeof import('@nest-cloud/sdk')>()),
-  getConfig: vi.fn((key: string, fallback: unknown) => {
-    const entries: Record<string, string> = {
-      ServiceMonitorToken: 'monitor-test-token',
-      ControlPlaneToken: 'registry-test-token',
-      ServiceMonitorStaticTargets: 'gateway=http://127.0.0.1:3100',
-    };
-    return entries[key] ?? fallback;
-  }),
-}));
-
+const identity = { service: 'system-service', instanceId: randomUUID(), name: 'worker:3200 · 99' };
+const address = { host: 'worker', port: 3200 };
 const metrics = {
   collectedAt: '2026-11-25T01:00:00.000Z',
   cpuPercent: 1.25,
@@ -27,124 +15,157 @@ const metrics = {
   heapTotalBytes: 2048,
   uptimeSeconds: 600,
 };
-
 function setup() {
-  const registry = {
-    getInstancesForMonitoring: vi.fn().mockResolvedValue([
-      {
-        id: 'system',
-        name: 'system-service',
-        host: '127.0.0.1',
-        port: 3200,
-        lastHeartbeat: Date.now(),
-      },
-      { id: 'other', name: 'other', host: '192.0.2.5', port: 3300, lastHeartbeat: Date.now() },
-      {
-        id: 'expired',
-        name: 'expired',
-        host: '127.0.0.1',
-        port: 3400,
-        lastHeartbeat: Date.now() - CLEAR_TIMEOUT - 1,
-      },
-    ]),
+  const shared = {
+    read: vi
+      .fn<() => Promise<ServiceMonitorCacheEntry[] | undefined>>()
+      .mockResolvedValue(undefined),
+    write: vi.fn(),
+    remove: vi.fn(),
   };
-  const client = { fetch: vi.fn().mockResolvedValue(metrics) };
-  const shared = { claim: vi.fn().mockResolvedValue('redis'), write: vi.fn(), read: vi.fn() };
-  const service = new ServiceMonitorService(
-    registry as unknown as RegistryService,
-    client as unknown as ServiceMonitorFetchService,
-    shared as unknown as ServiceMonitorCacheService,
-  );
-  return { service, registry, client, shared };
+  const monitor = new ServiceMonitorService(shared as unknown as ServiceMonitorCacheService);
+  return { monitor, shared };
 }
 
-describe('服务监控采集', () => {
+describe('已连接实例上报指标', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubEnv('ControlPlaneToken', 'test-control-plane');
+    vi.stubEnv('ServiceMonitorIntervalMs', undefined);
+  });
   afterEach(() => {
-    vi.clearAllMocks();
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
   });
 
-  it('默认每 10 秒采集有效注册实例和固定目标，保留 Redis 故障期间的内存快照', async () => {
-    const { service, client, shared } = setup();
-    try {
-      await service.collect();
-      expect(client.fetch.mock.calls.map(([target]) => target.name).sort()).toEqual([
-        'gateway',
-        'other',
-        'system-service',
-      ]);
-      expect(shared.write).toHaveBeenCalledTimes(1);
-      const [saved] = shared.write.mock.calls[0];
-      shared.read.mockResolvedValue(saved);
-      expect(await service.snapshot()).toMatchObject({
-        intervalMs: 10_000,
-        storage: 'redis',
-        list: expect.arrayContaining([
-          expect.objectContaining({ name: 'other', status: 'available' }),
-        ]),
-      });
-      shared.claim.mockResolvedValue('memory');
-      shared.read.mockResolvedValue(undefined);
-      client.fetch.mockRejectedValue(new Error('unavailable'));
-      await service.collect();
-      expect(await service.snapshot()).toMatchObject({
-        intervalMs: 10_000,
-        storage: 'memory',
-        list: expect.arrayContaining([
-          expect.objectContaining({ name: 'system-service', status: 'failed', metrics }),
-          expect.objectContaining({ name: 'other', status: 'failed', metrics }),
-        ]),
-      });
-      expect(shared.write).toHaveBeenCalledTimes(1);
-    } finally {
-      service.onModuleDestroy();
-    }
+  it('仅控制面鉴权即可开启，缺少凭据时不暴露本机或缓存', async () => {
+    vi.stubEnv('ControlPlaneToken', '');
+    const { monitor, shared } = setup();
+    expect(monitor.connect(identity, address)).toBeUndefined();
+    expect(await monitor.snapshot()).toMatchObject({ enabled: false, list: [] });
+    expect(shared.read).not.toHaveBeenCalled();
   });
 
-  it('非租约持有者只读取缓存，不重复访问服务实例', async () => {
-    const { service, client, registry, shared } = setup();
-    try {
-      shared.claim.mockResolvedValue('standby');
-      await service.collect();
-      expect(registry.getInstancesForMonitoring).not.toHaveBeenCalled();
-      expect(client.fetch).not.toHaveBeenCalled();
-      expect(getConfig).toHaveBeenCalledWith('ServiceMonitorIntervalMs', 10_000);
-    } finally {
-      service.onModuleDestroy();
-    }
+  it('按连接身份登记、忽略畸形与过频上报，过期后允许恢复', async () => {
+    const { monitor, shared } = setup();
+    const instance = monitor.connect(identity, address)!;
+    expect(await monitor.snapshot()).toMatchObject({
+      enabled: true,
+      intervalMs: 10000,
+      storage: 'memory',
+      list: [{ status: 'pending' }],
+    });
+    instance.publish({ ...metrics, rssBytes: -1 });
+    expect(shared.write).not.toHaveBeenCalled();
+    instance.publish({
+      ...metrics,
+      id: 'other',
+      name: 'ignore',
+      host: 'other',
+      port: 1,
+      resourceName: 'ignore',
+    });
+    instance.publish({ ...metrics, rssBytes: 9999 });
+    const first = await monitor.snapshot();
+    expect(first.list).toEqual([
+      { id: identity.instanceId, name: identity.service, ...address, status: 'available', metrics },
+    ]);
+    expect(shared.write).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(20001);
+    expect((await monitor.snapshot()).list[0].status).toBe('stale');
+    instance.publish({ ...metrics, rssBytes: 5000 });
+    expect((await monitor.snapshot()).list[0]).toMatchObject({
+      status: 'available',
+      metrics: { rssBytes: 5000 },
+    });
+    instance.disconnect();
+    instance.publish(metrics);
+    expect((await monitor.snapshot()).list).toEqual([]);
+    expect(shared.remove).toHaveBeenCalledOnce();
   });
 
-  it('共享快照中达标的资源会标注，同一实例只计一次', async () => {
-    const { service, shared } = setup();
+  it('替换连接时旧帧和迟到的关闭事件不能覆盖新连接，同名实例独立显示', async () => {
+    const { monitor, shared } = setup();
+    const old = monitor.connect(identity, address)!;
+    old.publish(metrics);
+    const next = monitor.connect(identity, address)!;
+    next.publish({ ...metrics, rssBytes: 72 });
+    old.disconnect();
+    old.publish(metrics);
+    const second = monitor.connect({ ...identity, instanceId: randomUUID() }, address)!;
+    second.publish(metrics);
+    expect((await monitor.snapshot()).list.map((row) => row.metrics?.rssBytes)).toEqual([72, 4096]);
+    expect(shared.write.mock.calls[0][0]).not.toBe(shared.write.mock.calls[1][0]);
+    expect(shared.remove).toHaveBeenCalledExactlyOnceWith(shared.write.mock.calls[0][0]);
+    monitor.onModuleDestroy();
+    expect((await monitor.snapshot()).list).toHaveLength(0);
+  });
+
+  it('合并多个副本的实例，按最近的采样去重，Redis 中断时仍显示本地实例', async () => {
+    const { monitor, shared } = setup();
     const now = Date.now();
-    const target = { id: 'worker', name: 'worker', host: '127.0.0.1', port: 3200, scheme: 'http:' };
-    shared.read.mockResolvedValue({
-      lastCompletedAt: new Date(now).toISOString(),
-      registryUnavailable: false,
-      entries: [
-        {
-          row: { ...target, status: 'available', metrics },
-          receivedAt: now,
-          highUsageSince: { cpu: now - 60_000, disk: now - 70_000 },
-        },
-        {
-          row: { ...target, id: 'stale', status: 'available', metrics },
-          receivedAt: now - 21_000,
-          highUsageSince: { memory: now - 90_000 },
-        },
-        { row: { ...target, id: 'previously-excluded', status: 'excluded' } },
+    const entry: ServiceMonitorCacheEntry = {
+      row: { id: 'remote', name: 'gateway-service', ...address, status: 'available', metrics },
+      receivedAt: now,
+      highUsageSince: { cpu: now - 60000 },
+    };
+    shared.read.mockResolvedValue([
+      entry,
+      { ...entry, receivedAt: now - 21000 },
+      { ...entry, row: { ...entry.row, id: 'stale' }, receivedAt: now - 21000 },
+    ]);
+    monitor.connect(identity, address)!.publish(metrics);
+    expect(await monitor.snapshot()).toMatchObject({
+      storage: 'redis',
+      highUsageCount: 1,
+      list: [
+        { id: 'remote', highUsage: ['cpu'] },
+        { id: 'stale', status: 'stale' },
+        { id: identity.instanceId },
       ],
     });
-    try {
-      expect(await service.snapshot()).toMatchObject({
-        highUsageCount: 1,
-        list: [
-          { id: 'worker', highUsage: ['cpu', 'disk'] },
-          { id: 'stale', status: 'stale' },
-          { id: 'previously-excluded', status: 'pending' },
-        ],
-      });
-    } finally {
-      service.onModuleDestroy();
+    shared.read.mockResolvedValue(undefined);
+    expect(await monitor.snapshot()).toMatchObject({
+      storage: 'memory',
+      list: [{ id: identity.instanceId, status: 'available' }],
+    });
+  });
+
+  it('同一进程重连其他节点后，原连接的旧样本不覆盖较新的共享样本', async () => {
+    const { monitor, shared } = setup();
+    monitor.connect(identity, address)!.publish(metrics);
+    vi.advanceTimersByTime(22000);
+    shared.read.mockResolvedValue([
+      {
+        row: {
+          id: identity.instanceId,
+          name: identity.service,
+          ...address,
+          status: 'available',
+          metrics: { ...metrics, rssBytes: 8192 },
+        },
+        receivedAt: Date.now(),
+      },
+    ]);
+    const { list } = await monitor.snapshot();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ status: 'available', metrics: { rssBytes: 8192 } });
+  });
+
+  it('持续高占用按每个新样本计时，连接中断或长间隔后清零', async () => {
+    const { monitor } = setup();
+    const watch = monitor.connect(identity, address)!;
+    for (let i = 0; i <= 6; i++) {
+      watch.publish({ ...metrics, cpuPercent: 95 });
+      vi.advanceTimersByTime(10000);
     }
+    expect(await monitor.snapshot()).toMatchObject({
+      highUsageCount: 1,
+      list: [{ highUsage: ['cpu'] }],
+    });
+    vi.advanceTimersByTime(12000);
+    expect((await monitor.snapshot()).highUsageCount).toBe(0);
+    watch.publish({ ...metrics, cpuPercent: 95 });
+    expect((await monitor.snapshot()).highUsageCount).toBe(0);
   });
 });

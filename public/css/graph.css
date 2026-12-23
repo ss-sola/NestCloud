@@ -1,0 +1,337 @@
+.nc-graph-theme {
+  --wf-stage: #101a29;
+  --wf-surface: #19283b;
+  --wf-raised: #20324a;
+  --wf-border: #3c506a;
+  --wf-rule: #2d4159;
+  --wf-text: #edf3fc;
+  --wf-secondary: #bacbe0;
+  --wf-muted: #9bb0cb;
+  --wf-accent: #85afe8;
+  --wf-success-bg: #14301f;
+  --wf-success: #b2ebc3;
+  --wf-danger-bg: #3a1d24;
+  --wf-danger: #f8c1c8;
+  --wf-mono: var(--nc-mono);
+  color: var(--wf-text);
+  background: var(--wf-stage);
+  color-scheme: dark;
+  font-variant-numeric: tabular-nums;
+}
+
+.nc-graph-viewport {
+  overflow: clip;
+  overscroll-behavior: contain;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.nc-graph-viewport:focus-visible {
+  outline: 2px solid var(--wf-accent, #85afe8);
+  outline-offset: -2px;
+}
+.nc-graph-viewport[data-panning='true'],
+.nc-graph-viewport[data-panning='true'] * {
+  cursor: grabbing;
+}
+
+.nc-graph-edge {
+  --accent: #85afe8;
+  --rail: #60738e;
+  --signal-tail: #387ede;
+  --signal: #58daff;
+  --core: #e8fcff;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+.nc-graph-edge[data-method-edge] {
+  outline: none;
+}
+
+.nc-graph-edge[data-method-edge] > .nc-graph-hit {
+  cursor: pointer;
+}
+
+.nc-graph-edge[data-priority='true'] {
+  --accent: #a4c8f9;
+  --signal: #8de8ff;
+  --core: #f6feff;
+}
+
+.nc-graph-edge[data-failed='true'] {
+  --accent: #e18390;
+  --rail: #b5727f;
+  --signal-tail: #c44965;
+  --signal: #ff8e9c;
+  --core: #ffe4e8;
+}
+
+.nc-graph-edge[data-dimmed='true'] {
+  opacity: 0.32;
+}
+
+.nc-graph-edge:hover {
+  opacity: 1;
+}
+
+.nc-graph-edge > path {
+  fill: none;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.nc-graph-halo {
+  stroke: var(--accent);
+  stroke-width: 10;
+  opacity: 0.045;
+}
+
+.nc-graph-glow {
+  stroke: var(--accent);
+  stroke-width: 5;
+  opacity: 0.12;
+}
+
+.nc-graph-track {
+  stroke: var(--rail);
+  stroke-width: 1.8;
+  opacity: 0.83;
+}
+
+.nc-graph-edge[data-crosses-service='true'] .nc-graph-track,
+.nc-graph-edge[data-method-edge] .nc-graph-track {
+  stroke: var(--accent);
+  stroke-dasharray: 7 4;
+}
+
+.nc-graph-edge:hover .nc-graph-track {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.nc-graph-edge[data-highlight='true'] .nc-graph-track,
+.nc-graph-edge[data-method-edge]:focus-visible .nc-graph-track {
+  stroke: var(--accent);
+  stroke-width: 3;
+  opacity: 1;
+}
+
+.nc-graph-edge[data-highlight='true'] .nc-graph-halo {
+  stroke-width: 14;
+  opacity: 0.16;
+}
+
+.nc-graph-edge[data-highlight='true'] .nc-graph-glow {
+  stroke-width: 8;
+  opacity: 0.32;
+}
+
+.nc-graph-edge > .nc-graph-hit {
+  stroke: transparent;
+  stroke-width: 16;
+  stroke-linecap: butt;
+  pointer-events: stroke;
+}
+
+.nc-graph-port {
+  fill: #202a38;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.nc-graph-core {
+  fill: var(--core);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nc-graph-particle {
+    display: none;
+  }
+  .nc-graph-edge {
+    transition: none;
+  }
+}
+.nc-graph-edge[data-via-hidden='true'] .nc-graph-track {
+  stroke-dasharray: 6 2 2 2;
+}
+
+.nc-graph-edge[data-playback-state='pending'],
+.nc-graph-edge[data-playback-state='neutral'] {
+  --accent: var(--wf-muted);
+  --rail: var(--wf-muted);
+}
+
+.nc-graph-edge[data-playback-state='pending'] {
+  opacity: 0.4;
+}
+
+.nc-graph-edge[data-playback-state='running'] {
+  --accent: #f8c970;
+  --rail: #f8c970;
+}
+
+.nc-graph-edge[data-playback-state='succeeded'] {
+  --accent: var(--wf-success);
+  --rail: var(--wf-success);
+}
+
+.nc-graph-edge[data-playback-state='failed'] {
+  --accent: var(--wf-danger);
+  --rail: var(--wf-danger);
+}
+
+.nc-graph-edge[data-playback-state]:not([data-via-hidden='true']) .nc-graph-track {
+  stroke-dasharray: none;
+}
+
+.nc-graph-edge[data-playback-state='running'] .nc-graph-track {
+  stroke-width: 2.4;
+  opacity: 1;
+}
+
+.nc-graph-player,
+.nc-graph-controls,
+.nc-graph-readout {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.nc-graph-player[hidden] {
+  display: none;
+}
+
+.nc-graph-player {
+  flex: none;
+  flex-wrap: wrap;
+  padding: 5px 12px 7px;
+  border-bottom: 1px solid var(--wf-border);
+  background: var(--wf-surface);
+}
+
+.nc-graph-controls button {
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--wf-border);
+  border-radius: 4px;
+  background: var(--wf-raised);
+  color: var(--wf-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.nc-graph-controls .nc-graph-primary {
+  min-width: 5.2rem;
+  border-color: color-mix(in srgb, var(--wf-accent) 36%, var(--wf-border));
+  color: var(--wf-accent);
+}
+
+.nc-graph-controls button:hover:enabled {
+  border-color: var(--wf-accent);
+  color: var(--wf-accent);
+}
+
+.nc-graph-controls button:disabled {
+  color: var(--wf-muted);
+  cursor: default;
+  opacity: 0.65;
+}
+
+.nc-graph-controls button:focus-visible {
+  outline: 2px solid var(--wf-accent);
+  outline-offset: -2px;
+}
+
+.nc-graph-progress,
+.nc-graph-step {
+  padding-inline: 0.25rem;
+  color: var(--wf-secondary);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.nc-graph-progress {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.nc-graph-readout {
+  flex: 1 1 12rem;
+  overflow: hidden;
+}
+
+.nc-graph-step {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 20rem;
+  overflow: hidden;
+  color: var(--wf-text);
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 640px) {
+  .nc-graph-player {
+    padding-inline: 8px;
+  }
+
+  .nc-graph-controls button {
+    padding-inline: 6px;
+  }
+
+  .nc-graph-readout {
+    flex-basis: 100%;
+    min-height: 1.25rem;
+  }
+}
+
+.nc-graph-running-meteors {
+  fill: none;
+  pointer-events: none;
+}
+
+.nc-graph-meteor-track {
+  filter: drop-shadow(0 0 3px rgb(79 209 232 / 90%));
+}
+
+.nc-graph-meteor-tail,
+.nc-graph-meteor-star {
+  stroke-linecap: round;
+  animation: ncGraphMeteor 1.8s linear infinite;
+}
+
+.nc-graph-meteor-tail {
+  stroke-dasharray: 7.5 292.5;
+}
+
+.nc-graph-meteor-star {
+  --meteor-offset: 0px;
+
+  stroke: #ffffff;
+  stroke-width: 5;
+  stroke-dasharray: 0.35 299.65;
+  filter: drop-shadow(0 0 5px rgb(255 255 255 / 85%));
+}
+
+[data-playback-paused='true'] :is(.nc-graph-meteor-tail, .nc-graph-meteor-star) {
+  animation-play-state: paused;
+}
+
+@keyframes ncGraphMeteor {
+  0% {
+    stroke-dashoffset: calc(var(--meteor-offset) + 8px);
+  }
+
+  80%,
+  100% {
+    stroke-dashoffset: calc(var(--meteor-offset) - 146px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nc-graph-running-meteors {
+    display: none;
+  }
+}

@@ -89,10 +89,6 @@ export class RegistryService implements OnModuleDestroy {
     return this.store.getAll();
   }
 
-  getInstancesForMonitoring() {
-    return this.store.getAllInstances();
-  }
-
   getOverview() {
     return this.store.getOverview();
   }

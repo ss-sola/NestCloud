@@ -1,0 +1,727 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "NestCloud 集中日志",
+    "version": "1.0.0",
+    "description": "先在同源控制台验证控制面令牌，后续请求携带会话 Cookie。默认查询最近 24 小时的全部 V1 来源。起止时间须成对指定，区间左闭右开。"
+  },
+  "servers": [
+    {
+      "url": "/public"
+    }
+  ],
+  "security": [
+    {
+      "consoleSession": []
+    }
+  ],
+  "paths": {
+    "/api/control-plane/session": {
+      "post": {
+        "summary": "建立控制台会话",
+        "security": [
+          {
+            "controlToken": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "成功，接收 Set-Cookie"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/trace-logs/sources": {
+      "get": {
+        "summary": "按时间范围发现实际有记录的来源",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/startAtMs"
+          },
+          {
+            "$ref": "#/components/parameters/endAtMs"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "执行成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "jobs": {
+                          "description": "所选时间范围内有记录的非空来源名称，不限制直接输入的值",
+                          "type": "array",
+                          "uniqueItems": true,
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "configured": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["jobs", "configured"]
+                    }
+                  },
+                  "required": ["code", "message", "data"]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/trace-logs/ranking": {
+      "get": {
+        "summary": "按来源、服务、方法和路由统计 P95 排行",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/startAtMs"
+          },
+          {
+            "$ref": "#/components/parameters/endAtMs"
+          },
+          {
+            "$ref": "#/components/parameters/job"
+          },
+          {
+            "$ref": "#/components/parameters/unnamedOnly"
+          },
+          {
+            "$ref": "#/components/parameters/service"
+          },
+          {
+            "$ref": "#/components/parameters/thresholdMs"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "执行成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "list": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "job": {
+                                "type": "string",
+                                "description": "该记录所属来源，空串表示未标记"
+                              },
+                              "service": {
+                                "type": "string",
+                                "maxLength": 80
+                              },
+                              "method": {
+                                "type": "string"
+                              },
+                              "route": {
+                                "type": "string"
+                              },
+                              "count": {
+                                "type": "integer"
+                              },
+                              "slowCount": {
+                                "type": "integer"
+                              },
+                              "averageMs": {
+                                "type": "number"
+                              },
+                              "p95Ms": {
+                                "type": "number"
+                              },
+                              "maxMs": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "job",
+                              "service",
+                              "method",
+                              "route",
+                              "count",
+                              "slowCount",
+                              "averageMs",
+                              "p95Ms",
+                              "maxMs"
+                            ]
+                          }
+                        }
+                      },
+                      "required": ["list"]
+                    }
+                  },
+                  "required": ["code", "message", "data"]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/trace-logs/slow": {
+      "get": {
+        "summary": "最近十条慢请求",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/startAtMs"
+          },
+          {
+            "$ref": "#/components/parameters/endAtMs"
+          },
+          {
+            "$ref": "#/components/parameters/job"
+          },
+          {
+            "$ref": "#/components/parameters/unnamedOnly"
+          },
+          {
+            "$ref": "#/components/parameters/service"
+          },
+          {
+            "$ref": "#/components/parameters/thresholdMs"
+          },
+          {
+            "$ref": "#/components/parameters/method"
+          },
+          {
+            "$ref": "#/components/parameters/route"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "执行成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "list": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "job": {
+                                "type": "string",
+                                "description": "该记录所属来源，空串表示未标记"
+                              },
+                              "traceId": {
+                                "type": "string",
+                                "pattern": "^(?!0{32})[0-9a-fA-F]{32}$"
+                              },
+                              "timestampNs": {
+                                "type": "string",
+                                "pattern": "^[0-9]{1,19}$"
+                              },
+                              "durationMs": {
+                                "type": "number"
+                              },
+                              "status": {
+                                "type": "integer",
+                                "nullable": true
+                              }
+                            },
+                            "required": ["job", "traceId", "timestampNs", "durationMs", "status"]
+                          }
+                        }
+                      },
+                      "required": ["list"]
+                    }
+                  },
+                  "required": ["code", "message", "data"]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/trace-logs/errors": {
+      "get": {
+        "summary": "最近错误接口链路",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/startAtMs"
+          },
+          {
+            "$ref": "#/components/parameters/endAtMs"
+          },
+          {
+            "$ref": "#/components/parameters/job"
+          },
+          {
+            "$ref": "#/components/parameters/unnamedOnly"
+          },
+          {
+            "$ref": "#/components/parameters/service"
+          },
+          {
+            "$ref": "#/components/parameters/status"
+          },
+          {
+            "$ref": "#/components/parameters/kind"
+          },
+          {
+            "$ref": "#/components/parameters/rangeMinutes"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "执行成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "list": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "job": {
+                                "type": "string",
+                                "description": "该记录所属来源，空串表示未标记"
+                              },
+                              "traceId": {
+                                "type": "string",
+                                "pattern": "^(?!0{32})[0-9a-fA-F]{32}$"
+                              },
+                              "timestampNs": {
+                                "type": "string",
+                                "pattern": "^[0-9]{1,19}$"
+                              },
+                              "service": {
+                                "type": "string",
+                                "maxLength": 80
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": ["http"]
+                              },
+                              "operation": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": ["job", "traceId", "timestampNs", "service", "kind"]
+                          }
+                        },
+                        "truncated": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["list", "truncated"]
+                    }
+                  },
+                  "required": ["code", "message", "data"]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/trace-logs": {
+      "get": {
+        "summary": "分页读取链路结构和预览",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/startAtMs"
+          },
+          {
+            "$ref": "#/components/parameters/endAtMs"
+          },
+          {
+            "$ref": "#/components/parameters/job"
+          },
+          {
+            "$ref": "#/components/parameters/unnamedOnly"
+          },
+          {
+            "$ref": "#/components/parameters/traceId"
+          },
+          {
+            "$ref": "#/components/parameters/structureBeforeNs"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "执行成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "list": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "job": {
+                                "type": "string",
+                                "description": "该记录所属来源，空串表示未标记"
+                              },
+                              "timestampNs": {
+                                "type": "string",
+                                "pattern": "^[0-9]{1,19}$"
+                              },
+                              "entryId": {
+                                "type": "string"
+                              },
+                              "service": {
+                                "type": "string",
+                                "maxLength": 80
+                              },
+                              "instance": {
+                                "type": "string"
+                              },
+                              "instanceAddress": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "level": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "job",
+                              "timestampNs",
+                              "entryId",
+                              "service",
+                              "instance",
+                              "instanceAddress",
+                              "level",
+                              "message"
+                            ]
+                          }
+                        },
+                        "truncated": {
+                          "type": "boolean"
+                        },
+                        "nextStructureBeforeNs": {
+                          "type": "string",
+                          "pattern": "^[0-9]{1,19}$"
+                        }
+                      },
+                      "required": ["list", "truncated"]
+                    }
+                  },
+                  "required": ["code", "message", "data"]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/trace-logs/detail": {
+      "get": {
+        "summary": "读取单条日志原文",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/startAtMs"
+          },
+          {
+            "$ref": "#/components/parameters/endAtMs"
+          },
+          {
+            "$ref": "#/components/parameters/job"
+          },
+          {
+            "$ref": "#/components/parameters/unnamedOnly"
+          },
+          {
+            "$ref": "#/components/parameters/traceId"
+          },
+          {
+            "$ref": "#/components/parameters/entryId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "执行成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["message"]
+                    }
+                  },
+                  "required": ["code", "message", "data"]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "controlToken": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "consoleSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "system.sid",
+        "description": "可通过 SessionCookieName 调整 Cookie 名称。请求须来自同源控制台。"
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "失败，具体原因见 message 字段",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "integer",
+                  "description": "业务状态码"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "说明"
+                },
+                "data": {
+                  "nullable": true
+                }
+              },
+              "required": ["code", "message", "data"]
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "startAtMs": {
+        "name": "startAtMs",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 0,
+          "description": "起始时间，Unix 毫秒"
+        }
+      },
+      "endAtMs": {
+        "name": "endAtMs",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 0,
+          "description": "截止时间，Unix 毫秒"
+        }
+      },
+      "job": {
+        "name": "job",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 2048,
+          "description": "按原始 job 精确匹配，省略或空串代表所有来源"
+        }
+      },
+      "unnamedOnly": {
+        "name": "unnamedOnly",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "boolean",
+          "description": "仅匹配没有 job 的日志，不能与非空 job 同用"
+        }
+      },
+      "service": {
+        "name": "service",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 80
+        }
+      },
+      "method": {
+        "name": "method",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Z]{1,16}$"
+        }
+      },
+      "route": {
+        "name": "route",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "maxLength": 512
+        }
+      },
+      "traceId": {
+        "name": "traceId",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^(?!0{32})[0-9a-fA-F]{32}$"
+        }
+      },
+      "entryId": {
+        "name": "entryId",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "maxLength": 12288
+        }
+      },
+      "structureBeforeNs": {
+        "name": "structureBeforeNs",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9]{1,19}$"
+        }
+      },
+      "status": {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 599
+        }
+      },
+      "kind": {
+        "name": "kind",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": ["http"]
+        }
+      },
+      "rangeMinutes": {
+        "name": "rangeMinutes",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        }
+      },
+      "thresholdMs": {
+        "name": "thresholdMs",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400000,
+          "default": 1000
+        }
+      }
+    }
+  }
+}

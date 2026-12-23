@@ -1,8 +1,6 @@
 export const monitorStatuses = {
-  pending: '等待采集',
+  pending: '等待上报',
   available: '正常',
-  unavailable: '指标接口未启用',
-  failed: '采集失败',
   stale: '数据已过期',
 } as const;
 
@@ -28,12 +26,20 @@ export interface MonitorRow {
 
 const collator = new Intl.Collator('zh-CN', { numeric: true });
 
+export function formatMonitorName(name: string): string {
+  return name === 'config-service' ? 'NestCloud' : name;
+}
+
+export function compareMonitorNames(left: string, right: string): number {
+  return collator.compare(formatMonitorName(left), formatMonitorName(right));
+}
+
 export function formatMonitorAddress({ host, port }: MonitorRow): string {
   return host.includes(':') && !host.startsWith('[') ? `[${host}]:${port}` : `${host}:${port}`;
 }
 
 const sortValues = {
-  name: (row: MonitorRow) => row.name,
+  name: (row: MonitorRow) => formatMonitorName(row.name),
   address: formatMonitorAddress,
   status: (row: MonitorRow) => monitorStatuses[row.status],
   cpu: (row: MonitorRow) => row.metrics?.cpuPercent,
@@ -70,7 +76,7 @@ export function getMonitorTablePage(rows: MonitorRow[], options: MonitorTableOpt
         : collator.compare(String(a ?? ''), String(b ?? ''));
     return (
       result * (direction === 'ascending' ? 1 : -1) ||
-      collator.compare(left.name, right.name) ||
+      compareMonitorNames(left.name, right.name) ||
       collator.compare(formatMonitorAddress(left), formatMonitorAddress(right))
     );
   });
