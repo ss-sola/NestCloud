@@ -1,6 +1,5 @@
 import { ContextService, createRedisSession } from '@nest-cloud/sdk';
-import { prepareLiveRuntime } from '@nest-cloud/sdk/dist/live/runtime';
-import { recordLiveType } from '@nest-cloud/sdk/dist/live/catalog-source';
+import { prepareLiveRuntime, recordLiveType } from '@nest-cloud/sdk/testing';
 import { Controller, Get, Module, Query, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { RequestHandler } from 'express';
