@@ -9,4 +9,11 @@ export const ConfigServiceKeys = {
   RegistryAuditLimit: 'RegistryAuditLimit',
   /** 注册中心数据在 Redis 中的键前缀 */
   RegistryRedisKeyPrefix: 'RegistryRedisKeyPrefix',
+  ServiceMonitorIntervalMs: 'ServiceMonitorIntervalMs',
+  TraceLogEnabled: 'TraceLogEnabled',
+  TraceLogLokiUrl: 'TraceLogLokiUrl',
+  CallGraphEnabled: 'CallGraphEnabled',
+  CallGraphMaxCallsPerRequest: 'CallGraphMaxCallsPerRequest',
+  CallGraphMaxSnapshotValuesPerCall: 'CallGraphMaxSnapshotValuesPerCall',
+  CallGraphSessionTimeoutMs: 'CallGraphSessionTimeoutMs',
 } as const;

@@ -11,7 +11,8 @@ let registryViewActive = false;
 function setRefreshStatus(text: string) {
   const status = document.getElementById('registryRefreshStatus');
   if (status) {
-    status.textContent = text;
+    if (status.textContent !== text) status.textContent = text;
+    status.toggleAttribute('data-paused', document.hidden);
   }
 }
 
@@ -32,11 +33,11 @@ function startRegistryRefresh() {
     }
 
     if (document.hidden) {
-      setRefreshStatus('自动刷新：已暂停');
+      setRefreshStatus('自动刷新已暂停');
       return;
     }
 
-    setRefreshStatus('自动刷新：运行中');
+    setRefreshStatus('自动刷新中');
     void loadRegistryDashboard({}, { silent: true });
   }, REFRESH_INTERVAL_MS);
 }
@@ -51,7 +52,7 @@ function bindVisibilityHandler() {
       return;
     }
 
-    setRefreshStatus(document.hidden ? '自动刷新：已暂停' : '自动刷新：运行中');
+    setRefreshStatus(document.hidden ? '自动刷新已暂停' : '自动刷新中');
     if (!document.hidden) {
       void loadRegistryDashboard({}, { silent: true });
     }

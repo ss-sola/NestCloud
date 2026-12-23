@@ -1,154 +1,125 @@
 <div>
-  <!-- 新增/编辑配置弹窗 -->
-  <div class="modal fade" id="configModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
-      <div class="modal-content config-modal-shell">
+  <div
+    class="modal fade config-workspace"
+    id="configModal"
+    tabindex="-1"
+    aria-labelledby="modalTitle"
+    aria-hidden="true"
+  >
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-fullscreen-md-down">
+      <div class="modal-content">
         <div class="modal-header">
-          <h5 class="modal-title" id="modalTitle">新增配置</h5>
+          <h2 class="modal-title fs-5" id="modalTitle">新增配置</h2>
           <button
             type="button"
             class="btn-close"
             data-bs-dismiss="modal"
-            aria-label="Close"
+            aria-label="关闭"
           ></button>
         </div>
         <div class="modal-body">
-          <form id="configForm">
-            <div class="config-form-grid">
-              <div class="mb-3">
-                <label for="configName" class="form-label">名称</label>
-                <input
-                  type="text"
+          <form id="configForm" class="config-layout">
+            <aside class="config-inspector">
+              <label class="config-field"
+                >文件名<input
                   class="form-control"
                   id="configName"
-                  placeholder="例如 application.yaml"
+                  placeholder="例如 system-service.jsonc"
                   required
-                />
-              </div>
-              <div class="mb-3">
-                <label for="configFormat" class="form-label">格式</label>
-                <select class="form-select" id="configFormat" required>
+              /></label>
+              <label class="config-field"
+                >格式<select class="form-select" id="configFormat" required>
+                  <option value="jsonc">JSONC</option>
+                  <option value="json">JSON</option>
                   <option value="yaml">YAML</option>
                   <option value="yml">YML</option>
-                  <option value="json">JSON</option>
                   <option value="env">ENV</option>
                   <option value="properties">Properties</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="config-meta-row mb-3">
-              <div class="meta-chip">
-                <span class="meta-label">版本</span>
-                <strong id="configVersion">0</strong>
-              </div>
-              <div class="meta-chip">
-                <span class="meta-label">状态</span>
-                <strong id="configStatus">草稿</strong>
-              </div>
-              <div class="meta-chip meta-chip-wide">
-                <span class="meta-label">发布时间</span>
-                <strong id="configPublishedAt">未发布</strong>
-              </div>
-              <div class="meta-chip meta-chip-wide">
-                <span class="meta-label">MD5</span>
-                <strong id="configMd5">-</strong>
-              </div>
-            </div>
-
-            <div class="mb-3">
-              <label for="configDescription" class="form-label">说明</label>
-              <textarea
-                class="form-control"
-                id="configDescription"
-                rows="2"
-                placeholder="描述这份配置的用途、影响范围和注意事项"
-              ></textarea>
-            </div>
-
-            <div class="mb-3">
-              <div class="editor-toolbar">
-                <label class="form-label mb-0">配置内容</label>
-                <div class="editor-toolbar-actions">
-                  <button
-                    type="button"
-                    class="btn btn-outline-primary btn-sm"
-                    id="formatJsonBtn"
-                  >
-                    格式化内容
-                  </button>
-                </div>
+                </select></label
+              >
+              <label class="config-field"
+                >说明<textarea
+                  class="form-control"
+                  id="configDescription"
+                  rows="2"
+                  placeholder="配置用途（选填）"
+                ></textarea>
+              </label>
+              <dl class="config-properties">
+                <dt>版本</dt>
+                <dd id="configVersion"></dd>
+                <dt>状态</dt>
+                <dd id="configStatus"></dd>
+                <dt>发布时间</dt>
+                <dd id="configPublishedAt"></dd>
+              </dl>
+              <details class="config-checksum">
+                <summary>MD5 校验值</summary>
+                <code id="configMd5"></code>
+              </details>
+            </aside>
+            <section class="config-source" aria-label="配置编辑器">
+              <div class="config-source-bar">
+                <strong>配置内容</strong>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="formatJsonBtn">
+                  格式化
+                </button>
               </div>
               <div id="jsoneditor" class="json-editor-panel"></div>
-            </div>
+            </section>
           </form>
         </div>
         <div class="modal-footer">
-          <div class="text-muted small me-auto" id="modalHint">
-            保存只更新草稿，发布会递增版本号并立即生效。
-          </div>
-          <button type="button" class="btn btn-outline-primary" id="saveBtn">
-            保存
-          </button>
-          <button type="button" class="btn btn-primary" id="publishBtn">
-            保存并发布
-          </button>
+          <small class="text-muted me-auto" id="modalHint"></small>
+          <button type="button" class="btn btn-outline-primary" id="saveBtn">保存草稿</button>
+          <button type="button" class="btn btn-primary" id="publishBtn">保存并发布</button>
         </div>
       </div>
     </div>
   </div>
-
-  <!-- 查看配置弹窗 -->
-  <div class="modal fade" id="viewModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
-      <div class="modal-content config-modal-shell">
+  <div
+    class="modal fade config-workspace"
+    id="viewModal"
+    tabindex="-1"
+    aria-labelledby="viewModalTitle"
+    aria-hidden="true"
+  >
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-fullscreen-md-down">
+      <div class="modal-content">
         <div class="modal-header">
-          <h5 class="modal-title" id="viewModalTitle">查看配置</h5>
+          <h2 class="modal-title fs-5" id="viewModalTitle">查看配置</h2>
           <button
             type="button"
             class="btn-close"
             data-bs-dismiss="modal"
-            aria-label="Close"
+            aria-label="关闭"
           ></button>
         </div>
-        <div class="modal-body">
-          <div class="config-meta-row mb-3">
-            <div class="meta-chip">
-              <span class="meta-label">格式</span>
-              <strong id="viewConfigFormat">-</strong>
+        <div class="modal-body config-layout">
+          <aside class="config-inspector">
+            <dl class="config-properties">
+              <dt>格式</dt>
+              <dd id="viewConfigFormat"></dd>
+              <dt>版本</dt>
+              <dd id="viewConfigVersion"></dd>
+              <dt>状态</dt>
+              <dd id="viewConfigStatus"></dd>
+              <dt>发布时间</dt>
+              <dd id="viewConfigPublishedAt"></dd>
+            </dl>
+            <div id="viewDescriptionGroup">
+              <strong>说明</strong>
+              <p id="viewConfigDescription"></p>
             </div>
-            <div class="meta-chip">
-              <span class="meta-label">版本</span>
-              <strong id="viewConfigVersion">0</strong>
-            </div>
-            <div class="meta-chip">
-              <span class="meta-label">状态</span>
-              <strong id="viewConfigStatus">草稿</strong>
-            </div>
-            <div class="meta-chip meta-chip-wide">
-              <span class="meta-label">发布时间</span>
-              <strong id="viewConfigPublishedAt">未发布</strong>
-            </div>
-          </div>
-          <div class="mb-3">
-            <label class="form-label">说明</label>
-            <div class="config-description-view" id="viewConfigDescription">-</div>
-          </div>
-          <div id="viewJsonEditor" class="json-editor-panel"></div>
-        </div>
-        <div class="modal-footer">
-          <button
-            type="button"
-            class="btn btn-secondary"
-            data-bs-dismiss="modal"
-          >
-            关闭
-          </button>
+          </aside>
+          <section class="config-source" aria-label="配置预览">
+            <div class="config-source-bar"><strong>配置内容</strong><span>只读</span></div>
+            <div id="viewJsonEditor" class="json-editor-panel"></div>
+          </section>
         </div>
       </div>
     </div>
   </div>
-
   <div class="modal fade" id="historyModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-xl">
       <div class="modal-content config-modal-shell">
@@ -158,7 +129,7 @@
             type="button"
             class="btn-close"
             data-bs-dismiss="modal"
-            aria-label="Close"
+            aria-label="关闭"
           ></button>
         </div>
         <div class="modal-body">
@@ -166,14 +137,14 @@
             <table class="table table-hover align-middle">
               <thead>
                 <tr>
-                  <th width="90">ID</th>
-                  <th width="110">版本</th>
-                  <th width="100">格式</th>
-                  <th width="100">状态</th>
-                  <th>说明</th>
-                  <th width="170">发布时间</th>
-                  <th width="170">更新时间</th>
-                  <th width="100">操作</th>
+                  <th scope="col">ID</th>
+                  <th scope="col">版本</th>
+                  <th scope="col">格式</th>
+                  <th scope="col">状态</th>
+                  <th scope="col">说明</th>
+                  <th scope="col">发布时间</th>
+                  <th scope="col">更新时间</th>
+                  <th scope="col">操作</th>
                 </tr>
               </thead>
               <tbody id="historyTableBody"></tbody>
@@ -197,97 +168,97 @@
             type="button"
             class="btn-close"
             data-bs-dismiss="modal"
-            aria-label="Close"
+            aria-label="关闭"
           ></button>
         </div>
         <div class="modal-body">
           <p>确定要删除此配置吗？删除后将无法恢复。</p>
         </div>
         <div class="modal-footer">
-          <button
-            type="button"
-            class="btn btn-outline-primary"
-            data-bs-dismiss="modal"
-          >
+          <button type="button" class="btn btn-outline-primary" data-bs-dismiss="modal">
             取消
           </button>
-          <button type="button" class="btn btn-primary" id="confirmDeleteBtn">
-            确认删除
-          </button>
+          <button type="button" class="btn btn-danger" id="confirmDeleteBtn">确认删除</button>
         </div>
       </div>
     </div>
   </div>
 </div>
 
-<div class="content-header">
-  <div>
-    <h5 class="mb-1">配置管理</h5>
-    <div class="text-muted small">统一维护配置内容、草稿发布和在线预览。</div>
+<header class="content-header">
+  <h1>配置管理</h1>
+  <div class="nc-header-actions">
+    <button type="button" class="btn btn-primary" id="addBtn">
+      <svg aria-hidden="true" class="nc-icon"><use href="#nc-plus"></use></svg>新增配置
+    </button>
   </div>
-</div>
-<div class="content-body">
-  <div class="config-overview-grid mb-4">
-    <div class="overview-card">
-      <span class="overview-label">配置总数</span>
-      <strong id="totalCount">0</strong>
+</header>
+<div class="content-body config-body">
+  <dl class="nc-summary config-overview-grid" aria-label="配置概览">
+    <div>
+      <dt>
+        <svg aria-hidden="true" class="nc-icon"><use href="#nc-file"></use></svg>配置总数
+      </dt>
+      <dd id="totalCount">—</dd>
     </div>
-    <div class="overview-card">
-      <span class="overview-label">已发布</span>
-      <strong id="publishedCount">0</strong>
+    <div>
+      <dt>
+        <svg aria-hidden="true" class="nc-icon"><use href="#nc-check"></use></svg>已发布
+      </dt>
+      <dd id="publishedCount">—</dd>
     </div>
-    <div class="overview-card">
-      <span class="overview-label">草稿</span>
-      <strong id="draftCount">0</strong>
+    <div>
+      <dt>
+        <svg aria-hidden="true" class="nc-icon"><use href="#nc-draft"></use></svg>草稿
+      </dt>
+      <dd id="draftCount">—</dd>
     </div>
-    <div class="overview-card overview-card-wide">
-      <span class="overview-label">当前页</span>
-      <strong id="pageSummary">第 1 页</strong>
-    </div>
-  </div>
-
-  <div class="card">
+  </dl>
+  <section class="card config-list">
     <div class="card-header">
-      <div class="config-toolbar w-100">
-        <div class="config-filter-group">
-          <input
-            type="text"
-            class="form-control search-box"
+      <h2 class="card-title">配置列表</h2>
+      <div class="config-filter-group">
+        <label class="nc-search"
+          ><svg aria-hidden="true" class="nc-icon"><use href="#nc-search"></use></svg
+          ><input
+            type="search"
+            class="form-control"
+            aria-label="搜索配置名称"
             id="searchInput"
-            placeholder="根据名称搜索..."
-          />
-          <select class="form-select status-filter" id="statusFilter">
-            <option value="">全部状态</option>
-            <option value="true">已发布</option>
-            <option value="false">草稿</option>
-          </select>
-          <select class="form-select status-filter" id="formatFilter">
-            <option value="">全部格式</option>
-            <option value="yaml">YAML</option>
-            <option value="yml">YML</option>
-            <option value="json">JSON</option>
-            <option value="env">ENV</option>
-            <option value="properties">Properties</option>
-          </select>
-          <button class="btn btn-outline-primary" id="refreshBtn">刷新</button>
-        </div>
-        <button class="btn btn-primary ms-auto" id="addBtn">
-          <i>+</i> 新增配置
+            placeholder="搜索配置名称"
+            autocomplete="off"
+        /></label>
+        <select class="form-select status-filter" id="statusFilter" aria-label="按状态筛选">
+          <option value="">全部状态</option>
+          <option value="true">已发布</option>
+          <option value="false">草稿</option>
+        </select>
+        <select class="form-select status-filter" id="formatFilter" aria-label="按格式筛选">
+          <option value="">全部格式</option>
+          <option value="yaml">YAML</option>
+          <option value="yml">YML</option>
+          <option value="jsonc">JSONC</option>
+          <option value="json">JSON</option>
+          <option value="env">ENV</option>
+          <option value="properties">Properties</option>
+        </select>
+        <button type="button" class="btn btn-outline-secondary" id="refreshBtn">
+          <svg aria-hidden="true" class="nc-icon"><use href="#nc-refresh"></use></svg>刷新
         </button>
       </div>
     </div>
     <div class="card-body">
       <div class="table-responsive">
-        <table class="table table-hover">
+        <table class="table table-hover config-table">
           <thead>
             <tr>
-              <th>名称</th>
-              <th width="120">最新发布</th>
-              <th width="120">当前草稿</th>
-              <th width="100">格式</th>
-              <th width="120">显示版本</th>
-              <th width="170">更新时间</th>
-              <th width="320">操作</th>
+              <th scope="col">名称</th>
+              <th scope="col">最新发布</th>
+              <th scope="col">当前草稿</th>
+              <th scope="col">格式</th>
+              <th scope="col">显示版本</th>
+              <th scope="col">更新时间</th>
+              <th scope="col">操作</th>
             </tr>
           </thead>
           <tbody id="configTableBody">
@@ -297,15 +268,15 @@
       </div>
 
       <div class="empty-state" id="emptyState" style="display: none">
-        <i style="font-size: 48px; margin-bottom: 10px">📭</i>
-        <p>暂无数据</p>
+        <svg aria-hidden="true" class="nc-icon"><use href="#nc-file"></use></svg>
+        <p>暂无配置</p>
       </div>
-
-      <nav aria-label="Page navigation">
+      <nav class="nc-pager" aria-label="配置列表分页">
+        <span id="pageSummary" class="text-secondary">第 1 页</span>
         <ul class="pagination" id="pagination">
           <!-- 动态生成 -->
         </ul>
       </nav>
     </div>
-  </div>
+  </section>
 </div>

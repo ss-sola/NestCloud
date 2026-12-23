@@ -1,7 +1,8 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ResponseUtil } from '@nest-cloud/sdk';
 import { RegistryService } from './registry.service';
 import { InstanceAvailability, InstanceAvailabilityForm } from './form/instance-availability.form';
+import { InstanceWeightForm } from './form/instance-weight.form';
 import { RegisterInstanceForm } from './form/register-instance.form';
 import { RegistryRegistrationUtil } from './utils/registry-registration.util';
 
@@ -26,6 +27,12 @@ export class RegistryController {
   @Post('availability')
   async setAvailability(@Body() form: InstanceAvailabilityForm) {
     await this.registry.setAvailability(form.id, form.state === InstanceAvailability.Enabled);
+    return ResponseUtil.success(true);
+  }
+
+  @Put('instance-weight')
+  async setWeight(@Body() form: InstanceWeightForm) {
+    await this.registry.setWeight(form);
     return ResponseUtil.success(true);
   }
 

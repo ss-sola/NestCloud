@@ -53,6 +53,35 @@ it('手动摘除后继续续约和接受注册更新，恢复前始终不参与�
   }
 });
 
+it('同一租约保留管理员权重，新租约拒绝使用旧代次的写入', async () => {
+  const store = new MemoryRegistryStore();
+  const worker = { id: 'worker-weight', name: 'worker', host: 'localhost', port: 3300 };
+  try {
+    const first = await store.register({ ...worker, metadata: { weight: 999 } });
+    expect(first.weight).toBe(100);
+    await store.setWeight({ id: worker.id, leaseId: first.leaseId!, weight: 1 });
+    expect((await store.getService(worker.name))[0]?.weight).toBe(1);
+    await store.setWeight({ id: worker.id, leaseId: first.leaseId!, weight: 0 });
+    await store.heartbeat(worker.id);
+    await store.register(worker);
+    expect((await store.getAll()).worker).toMatchObject([{ leaseId: first.leaseId, weight: 0 }]);
+    expect(await store.getAuditLogs()).toContainEqual(
+      expect.objectContaining({ type: 'weight', instanceId: worker.id, metadata: { weight: 0 } }),
+    );
+    await store.unregister(worker.id);
+    const next = await store.register(worker);
+    expect(next.leaseId).not.toBe(first.leaseId);
+    expect(next.weight).toBe(100);
+    store.rememberWeight({ ...first, weight: 99, weightUpdatedAt: Date.now() });
+    await expect(
+      store.setWeight({ id: worker.id, leaseId: first.leaseId!, weight: 99 }),
+    ).resolves.toBe('stale-lease');
+    expect((await store.getService(worker.name))[0]?.weight).toBe(100);
+  } finally {
+    await store.destroy();
+  }
+});
+
 it('按当前租约统计心跳正常和超时的实例，重复续约只计一个实例', async () => {
   vi.useFakeTimers();
   const timeout = 180_000;
@@ -87,6 +116,27 @@ it('按当前租约统计心跳正常和超时的实例，重复续约只计一�
       healthyInstanceCount: 1,
       timedOutInstanceCount: 0,
     });
+  } finally {
+    await store.destroy();
+    vi.useRealTimers();
+  }
+});
+
+it('超过租约时限后再次注册时使用新代次，即使清理计时器还未运行', async () => {
+  vi.useFakeTimers();
+  const store = new MemoryRegistryStore({ clearTimeout: 100 });
+  const worker = { id: 'worker-ttl', name: 'worker', host: 'localhost', port: 3300 };
+  try {
+    vi.setSystemTime(1_000);
+    const first = await store.register(worker);
+    await store.setWeight({ id: worker.id, leaseId: first.leaseId!, weight: 80 });
+    vi.setSystemTime(1_101);
+    await expect(
+      store.setWeight({ id: worker.id, leaseId: first.leaseId!, weight: 20 }),
+    ).resolves.toBe('missing');
+    const next = await store.register(worker);
+    expect(next.leaseId).not.toBe(first.leaseId);
+    expect(next.weight).toBe(100);
   } finally {
     await store.destroy();
     vi.useRealTimers();

@@ -8,3 +8,5 @@ logs/
 .env.*
 !.env.example
 *.tsbuildinfo
+.gstack/
+.codegraph

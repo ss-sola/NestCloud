@@ -1,14 +1,15 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { getConfig, ProjectException } from '@nest-cloud/sdk';
-import { MemoryRegistryStore, RedisRegistryStore, RegistryStore } from './registry.store';
-import { RegistryRegistration, RegistryServiceQuery } from './registry.types';
+import { MemoryRegistryStore, RedisRegistryStore } from './registry.store';
+import { ResilientRegistryStore, type RegistryBackend } from './resilient-registry.store';
+import { RegistryRegistration, RegistryServiceQuery, RegistryWeightChange } from './registry.types';
 import { CLEAR_TIMEOUT, DEFAULT_AUDIT_LIMIT, DEFAULT_REDIS_PREFIX } from './registry.constants';
 import { ConfigServiceKeys } from '../config-keys';
 
 @Injectable()
 export class RegistryService implements OnModuleDestroy {
   private readonly logger: Logger = new Logger(RegistryService.name);
-  private readonly store: RegistryStore;
+  private readonly store: RegistryBackend;
 
   constructor() {
     const redisUrl = getConfig<string>(ConfigServiceKeys.RegistryRedisUrl, '', false);
@@ -16,17 +17,22 @@ export class RegistryService implements OnModuleDestroy {
       getConfig<string>(ConfigServiceKeys.RegistryAuditLimit, String(DEFAULT_AUDIT_LIMIT), false),
     );
 
+    const memory = new MemoryRegistryStore({ auditLimit });
     this.store = redisUrl
-      ? new RedisRegistryStore({
-          redisUrl,
-          auditLimit,
-          keyPrefix: getConfig<string>(
-            ConfigServiceKeys.RegistryRedisKeyPrefix,
-            DEFAULT_REDIS_PREFIX,
-            false,
-          ),
-        })
-      : new MemoryRegistryStore({ auditLimit });
+      ? new ResilientRegistryStore(
+          new RedisRegistryStore({
+            redisUrl,
+            auditLimit,
+            failFast: true,
+            keyPrefix: getConfig<string>(
+              ConfigServiceKeys.RegistryRedisKeyPrefix,
+              DEFAULT_REDIS_PREFIX,
+              false,
+            ),
+          }),
+          memory,
+        )
+      : memory;
   }
 
   async onModuleDestroy() {
@@ -47,6 +53,16 @@ export class RegistryService implements OnModuleDestroy {
   async setAvailability(id: string, enabled: boolean) {
     if (!(await this.store.setAvailability(id, enabled))) {
       throw new ProjectException('实例已不存在，请刷新后重试', 404);
+    }
+  }
+
+  async setWeight(change: RegistryWeightChange) {
+    const result = await this.store.setWeight(change);
+    if (result === 'missing') {
+      throw new ProjectException('实例已不存在，请刷新后重试', HttpStatus.NOT_FOUND);
+    }
+    if (result === 'stale-lease') {
+      throw new ProjectException('实例租约已更换，请刷新后重试', HttpStatus.CONFLICT);
     }
   }
 

@@ -1,0 +1,60 @@
+local.file_match "trace" {
+  path_targets = [
+    {
+      __path__ = "/trace-logs/gateway-service/**/*-trace.log",
+      job = coalesce(sys.env("TRACE_LOG_LOKI_JOB"), "solacloud-local"),
+    },
+    {
+      __path__ = "/trace-logs/system-service/**/*-trace.log",
+      job = coalesce(sys.env("TRACE_LOG_LOKI_JOB"), "solacloud-local"),
+    },
+    {
+      __path__ = "/trace-logs/middleware-service/**/*-trace.log",
+      job = coalesce(sys.env("TRACE_LOG_LOKI_JOB"), "solacloud-local"),
+    },
+    {
+      __path__ = "/trace-logs/rag-service/**/*-trace.log",
+      job = coalesce(sys.env("TRACE_LOG_LOKI_JOB"), "solacloud-local"),
+    },
+    {
+      __path__ = "/trace-logs/secondary/**/*.jsonl",
+      job = coalesce(sys.env("TRACE_LOG_SECONDARY_JOB"), "secondary-local"),
+    },
+  ]
+  sync_period = "5s"
+}
+
+loki.source.file "trace" {
+  targets = local.file_match.trace.targets
+  forward_to = [loki.process.trace.receiver]
+}
+
+loki.process "trace" {
+  stage.json {
+    expressions = { version = "schemaVersion", trace_id = "traceId", service = "service", instance = "instance" }
+    drop_malformed = true
+  }
+  stage.labels {
+    values = { service = "service", instance = "instance", event_version = "version" }
+  }
+  stage.match {
+    selector = "{job=~\".+\",event_version!=\"1\"}"
+    action = "drop"
+  }
+  stage.label_drop {
+    values = ["event_version"]
+  }
+  stage.static_labels {
+    values = { trace_format = "json_v1" }
+  }
+  stage.structured_metadata {
+    values = { trace_id = "trace_id" }
+  }
+  forward_to = [loki.write.trace.receiver]
+}
+
+loki.write "trace" {
+  endpoint {
+    url = coalesce(sys.env("TRACE_LOG_LOKI_PUSH_URL"), "http://loki:3100/loki/api/v1/push")
+  }
+}
