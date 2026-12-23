@@ -13,6 +13,8 @@ async function scene() {
       camera: Camera;
       centerOn(x: number, y: number, options?: { behavior: 'smooth' }): void;
       updateLayout(layout: Layout): void;
+      capture(): object;
+      restore(view?: object): void;
       fit(): void;
       destroy(): void;
     };
@@ -55,6 +57,24 @@ afterEach(() => {
 });
 
 describe('共享画布', () => {
+  it('请求间恢复手动视角时抵消入口重排的偏移，适应窗口则按最新布局重新计算', async () => {
+    const { controls } = await scene();
+    controls.updateLayout({ width: 600, height: 400, entry: { x: 100, y: 50 } });
+    controls.centerOn(120, 80);
+    const manual = controls.capture();
+    const previous = controls.camera;
+    controls.fit();
+    const fitted = controls.capture();
+    controls.updateLayout({ width: 800, height: 600, entry: { x: 250, y: 150 } });
+    controls.restore(manual);
+    expect(controls.camera).toEqual({ x: previous.x - 150, y: previous.y - 100, zoom: 1 });
+    controls.restore(fitted);
+    expect(controls.camera).toEqual({ x: 0, y: 0, zoom: 0.5 });
+    controls.restore();
+    expect(controls.camera.zoom).toBe(0.75);
+    controls.destroy();
+  });
+
   it('滚轮保留鼠标对应的画布坐标，适应窗口和键盘平移可独立使用', async () => {
     const { viewport, world, controls } = await scene();
     const initial = controls.camera;
@@ -81,6 +101,23 @@ describe('共享画布', () => {
     viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: -140 }));
     expect(controls.camera).toBe(last);
   });
+  it('自动切换请求会结束旧手势，旧指针的松开不能误选新请求的节点', async () => {
+    const { controls, viewport, world } = await scene();
+    const click = vi.fn();
+    world.addEventListener('click', click);
+    pointer(world, 'pointerdown', 1, 100, 60);
+    pointer(viewport, 'pointermove', 1, 150, 80);
+    controls.restore();
+    const camera = controls.camera;
+    pointer(viewport, 'pointermove', 1, 180, 90);
+    pointer(viewport, 'pointerup', 1);
+    world.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(click).not.toHaveBeenCalled();
+    expect(controls.camera).toBe(camera);
+    expect(viewport.dataset.panning).toBeUndefined();
+    controls.destroy();
+  });
+
   it('双指缩放接续单指拖拽，拦截松手误点并允许下一次点击', async () => {
     const { viewport, world, controls } = await scene();
     const click = vi.fn();

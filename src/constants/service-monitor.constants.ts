@@ -1,11 +1,10 @@
+import { PROCESS_METRICS_LIMITS } from '@nest-cloud/sdk';
+
 export const SERVICE_MONITOR_DEFAULTS = {
-  intervalMs: 10_000,
-  minIntervalMs: 5_000,
-  maxIntervalMs: 300_000,
-  timeoutMs: 1_000,
-  concurrency: 10,
-  startSpacingMs: 25,
-  maxResponseBytes: 4_096,
+  intervalMs: PROCESS_METRICS_LIMITS.defaultIntervalMs,
+  minIntervalMs: PROCESS_METRICS_LIMITS.minIntervalMs,
+  maxIntervalMs: PROCESS_METRICS_LIMITS.maxIntervalMs,
+  cacheTtlIntervals: 3,
   staleAfterIntervals: 2,
   minCacheTtlMs: 60_000,
 } as const;

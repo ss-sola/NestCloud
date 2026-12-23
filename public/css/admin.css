@@ -423,13 +423,7 @@
   font-weight: 600;
 }
 
-.monitor-status-failed {
-  background: #fdeaea;
-  color: var(--nc-red);
-}
-
-.monitor-status-stale,
-.monitor-status-excluded {
+.monitor-status-stale {
   background: #fff0d7;
   color: #864600;
 }

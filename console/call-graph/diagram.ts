@@ -1,16 +1,42 @@
-import { GraphCamera, MAX_TRACE_ZOOM, MIN_TRACE_ZOOM } from '../shared/graph/camera.js';
+import {
+  GraphCamera,
+  MAX_TRACE_ZOOM,
+  MIN_TRACE_ZOOM,
+  type CameraView,
+} from '../shared/graph/camera.js';
 import { svg } from '../shared/graph/svg.js';
 import { buildCallBranches, expandPathToMethod, httpEntryId } from './apiCallBranches.js';
 import { type RecordedRequest, type Recording } from './apiCallTrace.js';
 import { MethodDetails } from './details.js';
 import { button, element, toggle, updateText } from './elements.js';
 import { MethodFilter } from './filter.js';
-import { entry, layoutView, MethodModel, sameTopology, type DiagramView } from './model.js';
+import {
+  defaultFilters,
+  entry,
+  layoutView,
+  MethodModel,
+  sameTopology,
+  type DiagramView,
+  type MethodFilters,
+} from './model.js';
 import { MethodScene } from './scene.js';
 import type { MethodGraph, ProjectRoute } from './types.js';
 
 let nextDiagramId = 0;
 const zoomStep = 1.25;
+const clockIntervalMs = 250;
+
+/** 只保存操作状态，调用详情始终从当前请求读取。 */
+interface RequestView {
+  camera?: CameraView;
+  collapsed: Set<string>;
+  filters: MethodFilters;
+  keyword: string;
+  showExtras: boolean;
+  selected?: string;
+  selectedIndex?: number;
+  selectedEdge?: string;
+}
 
 export class MethodDiagram {
   private readonly route: ProjectRoute;
@@ -24,7 +50,7 @@ export class MethodDiagram {
     this.collapsed.clear();
     this.refresh(true);
   });
-  private readonly extra = toggle('显示探针补充的方法', false, (checked) => {
+  private readonly extra = toggle('显示运行时新增方法', true, (checked) => {
     this.model.showExtras = checked;
     this.refresh();
   });
@@ -49,6 +75,8 @@ export class MethodDiagram {
   private selected?: string;
   private selectedEdge?: string;
   private consumedReturns?: Recording['liveReturns'];
+  private readonly saved = new Map<string | undefined, RequestView>();
+  private clock?: number;
 
   constructor(host: HTMLElement, route: ProjectRoute, graph: MethodGraph) {
     this.route = route;
@@ -166,27 +194,71 @@ export class MethodDiagram {
     return { width, height, entry: { x: at.x + cardWidth / 2, y: at.y + cardHeight / 2 } };
   }
 
+  syncRequests(requests: ReadonlyMap<string, RecordedRequest>) {
+    for (const id of this.saved.keys()) {
+      if (id !== undefined && !requests.has(id)) this.saved.delete(id);
+    }
+  }
+
+  private switchRequest(requestId?: string) {
+    this.saved.set(this.request?.requestId, {
+      camera: this.camera?.capture(),
+      collapsed: this.collapsed,
+      filters: this.model.filters,
+      keyword: this.filter.keyword,
+      showExtras: this.model.showExtras,
+      selected: this.selected,
+      selectedIndex: this.details.selectedIndex,
+      selectedEdge: this.selectedEdge,
+    });
+    const view = this.saved.get(requestId);
+    this.saved.delete(requestId);
+    this.scene?.clearReturns();
+    this.collapsed = view?.collapsed ?? new Set();
+    this.selected = view?.selected;
+    this.selectedEdge = view?.selectedEdge;
+    this.model.filters = view?.filters ?? defaultFilters();
+    this.model.showExtras = this.extra.input.checked = view?.showExtras ?? true;
+    this.filter.restore(view?.keyword);
+    this.filterButton.setAttribute('aria-expanded', 'false');
+    this.details.hide();
+    return view;
+  }
+
   update(
     request: RecordedRequest | undefined,
     interrupted: boolean,
     live?: Recording['liveReturns'],
   ) {
-    if (request === this.request && interrupted === this.interrupted) return;
-    if (this.request?.requestId !== request?.requestId && this.selectedEdge) {
-      this.selectedEdge = undefined;
-      this.scene?.highlight(this.selected);
+    interrupted ||= Boolean(request?.end?.incomplete);
+    if (request === this.request && interrupted === this.interrupted) {
+      if (live) this.consumedReturns = live;
+      return;
     }
+    const switching = this.request?.requestId !== request?.requestId;
+    const wasCollapsed = this.collapsed.size > 0;
+    const view = switching ? this.switchRequest(request?.requestId) : undefined;
     this.request = request;
     this.interrupted = interrupted;
-    this.refresh(false, live === this.consumedReturns ? undefined : live);
+    this.refresh(
+      switching && (wasCollapsed || this.collapsed.size > 0),
+      live === this.consumedReturns ? undefined : live,
+      switching ? (view ?? {}) : undefined,
+    );
     if (live) this.consumedReturns = live;
   }
 
-  private refresh(force = false, live?: Recording['liveReturns']) {
+  private refresh(
+    force = false,
+    live?: Recording['liveReturns'],
+    restored?: Pick<RequestView, 'camera' | 'selectedIndex'>,
+  ) {
     const next = this.model.project(this.request, this.interrupted);
     const changed = !this.view || !sameTopology(this.view.topology, next.topology);
     this.view = next;
-    if (force || changed || !this.scene) {
+    const rebuild = force || changed;
+    if (rebuild || !this.scene) {
+      this.scene?.clearReturns();
       this.scene = new MethodScene(
         this.world,
         layoutView(next, this.collapsed, this.compactWidth),
@@ -198,26 +270,38 @@ export class MethodDiagram {
           selectEdge: (key) => this.selectEdge(key),
         },
       );
+      this.camera?.updateLayout(this.cameraLayout());
+    }
+    if (restored) this.camera?.restore(restored.camera);
+    if (rebuild || restored) {
+      if (this.selectedEdge && !this.scene.hasEdge(this.selectedEdge))
+        this.selectedEdge = undefined;
       if (this.selected && !this.scene.layout.positions.has(this.selected)) {
         this.selected = undefined;
         this.details.hide();
       }
-      this.camera?.updateLayout(this.cameraLayout());
       this.scene.highlight(this.selected, this.selectedEdge);
     }
-    this.scene.update(next, this.model.known, this.request, this.interrupted, live);
+    this.scene.update(next, {
+      known: this.model.known,
+      request: this.request,
+      interrupted: this.interrupted,
+      live,
+    });
     this.empty.hidden = next.topology.nodes.length > 0;
     if (!this.empty.hidden)
       this.empty.textContent = next.filteredCount
         ? '当前方法已全部过滤，可在「过滤方法」中恢复。'
-        : '未发现具名方法，运行探针可补充实际调用。';
+        : this.request?.end || this.interrupted
+          ? '当前请求没有收到具名方法调用。'
+          : '等待实际方法调用…';
     updateText(
       this.filterButton,
       '过滤方法' + (next.filteredCount ? '（' + next.filteredCount + '）' : ''),
     );
     this.orderHint.hidden = !this.request?.calls.size;
     this.extra.control.hidden = !next.extras;
-    updateText(this.extra.caption, '显示探针补充的方法（' + next.extras + '）');
+    updateText(this.extra.caption, '显示运行时新增方法（' + next.extras + '）');
     this.hidden.hidden = this.expandedButton.hidden = !this.collapsed.size;
     updateText(
       this.hidden,
@@ -228,7 +312,21 @@ export class MethodDiagram {
         ' 个方法',
     );
     this.filter.update(next, Boolean(this.request));
-    this.showDetails();
+    this.showDetails(restored?.selectedIndex);
+    if (this.scene.hasRunningTimes) this.clock ??= window.setInterval(this.tick, clockIntervalMs);
+    else this.stopClock();
+  }
+
+  private tick = () => {
+    if (document.hidden) return;
+    const now = Date.now();
+    this.scene?.updateTime(now);
+    this.details.updateTime(now);
+  };
+
+  private stopClock() {
+    if (this.clock !== undefined) window.clearInterval(this.clock);
+    this.clock = undefined;
   }
 
   private toggleFilter(open = this.filter.panel.hidden) {
@@ -286,16 +384,16 @@ export class MethodDiagram {
     this.showDetails();
   }
 
-  private showDetails() {
+  private showDetails(selectedIndex?: number) {
     if (!this.filter.panel.hidden) return;
     const node = this.selected ? this.scene?.layout.positions.get(this.selected)?.node : undefined;
     if (node && this.view)
-      this.details.show(
-        node,
-        this.request,
-        this.view.observed.byNode.get(node.id) ?? [],
-        this.interrupted,
-      );
+      this.details.show(node, {
+        request: this.request,
+        calls: this.view.observed.byNode.get(node.id) ?? [],
+        interrupted: this.interrupted,
+        selectedIndex,
+      });
     else if (!this.details.panel.hidden) this.details.hide();
   }
 
@@ -307,6 +405,9 @@ export class MethodDiagram {
   }
 
   destroy() {
+    this.stopClock();
+    this.scene?.clearReturns();
+    this.saved.clear();
     this.resize.disconnect();
     this.camera?.destroy();
     this.diagram.remove();

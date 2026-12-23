@@ -1,37 +1,118 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import type { LiveEvent, LiveWatch } from '@nest-cloud/sdk';
+import type { Response } from 'express';
+import { EventEmitter } from 'node:events';
+import { vi } from 'vitest';
+import type { LiveHubService } from '../../call-graph/live-hub.service';
+import type { ProbeEvent, ProbeSession } from '../../call-graph/probe-session';
+import type { ControlPlaneSessionRequest } from '../../guards/control-plane-auth.guard';
 
-// A real local HTTP server with a minimal Koa-compatible router for the probe.
-export async function createProject(root: string) {
-  const router = path.join(root, 'node_modules', '@koa', 'router');
-  await mkdir(router, { recursive: true });
-  await mkdir(path.join(root, 'src'));
-  await Promise.all([
-    writeFile(path.join(root, 'package.json'), '{"type":"module"}'),
-    writeFile(path.join(router, 'package.json'), '{"type":"module","main":"index.js"}'),
-    // Only this HTTP router contract is needed by the test application.
-    writeFile(
-      path.join(router, 'index.js'),
-      `
-      export default class Router {
-        constructor({prefix}) { this.prefix = prefix; this.routes = new Map() }
-        get(path, handle) { this.routes.set('GET ' + this.prefix + path, handle) }
-      }`,
+export const project = 'gateway-service';
+export const firstInstance = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+export const secondInstance = 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+export const routeId = 'GET /orders/:id';
+export const selected = { project, routeId };
+
+export function request(
+  id: string,
+  instanceId = firstInstance,
+  extra: Record<string, unknown> = {},
+) {
+  return {
+    type: 'request',
+    requestId: id,
+    service: project,
+    instanceId,
+    routeId,
+    traceId: 'trace-' + id,
+    method: 'GET',
+    path: '/orders/' + id,
+    startedAt: Date.now(),
+    ...extra,
+  };
+}
+
+export function browser(owner: string) {
+  return { session: { observabilityOwner: owner } } as ControlPlaneSessionRequest;
+}
+
+export function createHub() {
+  const watches = new Map<
+    string,
+    {
+      rule: LiveWatch;
+      emit: (event: LiveEvent) => void;
+      lost: (message: string) => void;
+      cancel: () => void;
+    }
+  >();
+  const targets = [
+    {
+      id: project,
+      name: '网关',
+      instances: [
+        { id: firstInstance, name: '网关 1' },
+        { id: secondInstance, name: '网关 2' },
+      ],
+    },
+  ];
+  const route = {
+    id: routeId,
+    method: 'GET',
+    path: '/orders/:id',
+    file: 'OrderController',
+    line: 0,
+  };
+  const graph = {
+    roots: ['handler'],
+    nodes: [{ id: 'handler', name: 'handler', service: project, file: 'OrderController', line: 0 }],
+    edges: [],
+    warnings: [],
+  };
+  const methods = {
+    projects: vi.fn(() => targets),
+    catalog: vi.fn(() => ({
+      routes: [route],
+      warnings: [],
+    })),
+    graph: vi.fn(() => graph),
+    watch: vi.fn(
+      async (
+        rule: LiveWatch,
+        emit: (event: LiveEvent) => void,
+        lost: (message: string) => void,
+      ) => {
+        const cancel = vi.fn();
+        watches.set(rule.id, { rule, emit, lost, cancel });
+        return cancel;
+      },
     ),
-    writeFile(
-      path.join(root, 'src/index.ts'),
-      `
-      import http from 'node:http';
-      import Router from '@koa/router';
-      const router = new Router({prefix: '/math'});
-      const double = (n: number) => n * 2;
-      class MathLogic { static apply(n: number) { return double(n) } }
-      router.get('/double', (n: number) => MathLogic.apply(n));
-      http.createServer((req, res) => {
-        const handle = router.routes.get(req.method + ' ' + req.url);
-        res.end(JSON.stringify({ value: handle?.(6), inherited: !!process.env.PROBE_TEST_SECRET }));
-      }).listen(0, '127.0.0.1');
-    `,
-    ),
-  ]);
+  };
+  return { hub: methods as unknown as LiveHubService, methods, watches };
+}
+
+export class StreamRecorder extends EventEmitter {
+  events: (ProbeEvent & { seq: number })[] = [];
+  destroyed = false;
+  writableEnded = false;
+  emptyLines = 0;
+  set = vi.fn();
+  flushHeaders = vi.fn();
+  write(line: string) {
+    if (line.trim()) this.events.push(JSON.parse(line));
+    else this.emptyLines++;
+    return true;
+  }
+  destroy() {
+    this.destroyed = true;
+    this.emit('close');
+  }
+  end() {
+    this.writableEnded = true;
+    this.emit('close');
+  }
+  static subscribe(session: ProbeSession, after = 0) {
+    const recorder = new StreamRecorder();
+    session.stream(after, recorder as unknown as Response);
+    return recorder;
+  }
 }

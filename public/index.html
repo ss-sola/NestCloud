@@ -175,7 +175,7 @@
             </div>
             <div class="monitor-summary-ok">
               <dt>
-                <svg aria-hidden="true" class="nc-icon"><use href="#nc-check"></use></svg>采集正常
+                <svg aria-hidden="true" class="nc-icon"><use href="#nc-check"></use></svg>上报正常
               </dt>
               <dd data-monitor-available>—</dd>
             </div>
@@ -192,7 +192,9 @@
             <header class="card-header">
               <div>
                 <h2 class="card-title">实例资源</h2>
-                <p class="nc-section-note">进程 CPU 使用率以单个逻辑核满载为 100%</p>
+                <p class="nc-section-note">
+                  包括网关和 NestCloud 自身。进程 CPU 使用率以单个逻辑核满载为 100%。
+                </p>
               </div>
               <div class="monitor-filters">
                 <label class="form-label mb-0">
@@ -240,7 +242,7 @@
                         class="btn btn-sm text-nowrap px-0 fw-semibold"
                         data-monitor-sort="status"
                       >
-                        采集状态
+                        上报状态
                       </button>
                     </th>
                     <th scope="col">
@@ -312,7 +314,7 @@
                         class="btn btn-sm text-nowrap px-0 fw-semibold"
                         data-monitor-sort="time"
                       >
-                        采集时间
+                        上报时间
                       </button>
                     </th>
                   </tr>
@@ -372,46 +374,6 @@
         >
           验证
         </button>
-      </form>
-    </dialog>
-    <dialog
-      id="probeAuth"
-      class="control-plane-dialog"
-      aria-labelledby="probeAuthTitle"
-      aria-describedby="probeAuthHint"
-    >
-      <form id="probeAuthForm">
-        <span class="nc-brand"
-          ><svg aria-hidden="true" class="nc-icon"><use href="#nc-logo"></use></svg
-          ><span>NestCloud</span></span
-        >
-        <h1 id="probeAuthTitle">授权运行探针</h1>
-        <p class="nc-dialog-note" id="probeAuthHint">
-          探针会执行目标项目的入口，请使用独立的探针令牌授权。
-        </p>
-        <label for="probeAuthToken" class="form-label">探针令牌</label>
-        <input
-          placeholder="输入探针令牌"
-          id="probeAuthToken"
-          type="password"
-          class="form-control"
-          autocomplete="off"
-          aria-describedby="probeAuthStatus"
-          required
-        />
-        <p id="probeAuthStatus" class="control-plane-dialog-status" role="status"></p>
-        <div class="d-flex gap-2">
-          <button type="button" id="probeAuthCancel" class="btn btn-outline-secondary text-nowrap">
-            取消
-          </button>
-          <button
-            id="probeAuthSubmit"
-            type="submit"
-            class="btn btn-primary control-plane-dialog-submit"
-          >
-            验证
-          </button>
-        </div>
       </form>
     </dialog>
     <!-- 引入必要的JS库 -->

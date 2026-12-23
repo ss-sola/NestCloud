@@ -1,9 +1,9 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "NestCloud 接口调用图",
-    "version": "1.0.0",
-    "description": "先在同源控制台验证控制面令牌，后续请求携带会话 Cookie。静态分析只接收部署方登记的项目 ID。实时探针需再验证独立令牌。"
+    "title": "NestCloud 实时接口调用图",
+    "version": "2.1.0",
+    "description": "在同源控制台验证控制面令牌，随后仅使用会话 Cookie 读取服务、监听接口和回放事件。"
   },
   "servers": [
     {
@@ -34,112 +34,30 @@
         }
       }
     },
-    "/api/observability/probe-session": {
-      "post": {
-        "summary": "在当前会话中授权探针",
-        "parameters": [
-          {
-            "name": "X-Call-Graph-Token",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "password"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "授权成功"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/api/call-graph/projects": {
       "get": {
-        "summary": "列出项目及当前会话的活动探针",
+        "summary": "查询在线服务、实例及本控制台活动监听",
         "responses": {
           "200": {
-            "description": "执行成功",
+            "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "code": {
-                      "type": "integer"
+                      "type": "integer",
+                      "description": "业务状态码"
                     },
                     "message": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "说明"
                     },
                     "data": {
-                      "type": "object",
-                      "properties": {
-                        "enabled": {
-                          "type": "boolean"
-                        },
-                        "probeEnabled": {
-                          "type": "boolean"
-                        },
-                        "list": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "id": {
-                                "type": "string",
-                                "description": "从 projects 取得的项目 ID，禁止传文件路径"
-                              },
-                              "name": {
-                                "type": "string"
-                              },
-                              "probeEnabled": {
-                                "type": "boolean"
-                              }
-                            },
-                            "required": [
-                              "id",
-                              "name",
-                              "probeEnabled"
-                            ]
-                          }
-                        },
-                        "activeSession": {
-                          "type": "object",
-                          "properties": {
-                            "sessionId": {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            "project": {
-                              "type": "string",
-                              "description": "从 projects 取得的项目 ID，禁止传文件路径"
-                            },
-                            "port": {
-                              "type": "integer"
-                            }
-                          },
-                          "required": [
-                            "sessionId",
-                            "project"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "enabled",
-                        "probeEnabled",
-                        "list"
-                      ]
+                      "$ref": "#/components/schemas/Projects"
                     }
                   },
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ]
+                  "required": ["code", "message", "data"]
                 }
               }
             }
@@ -152,29 +70,21 @@
     },
     "/api/call-graph/scan": {
       "post": {
-        "summary": "扫描项目接口",
+        "summary": "读取在线实例的接口清单",
+        "description": "省略 instanceId 时选择服务的全部在线实例。不会改变其他监听。",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "project": {
-                    "type": "string",
-                    "description": "从 projects 取得的项目 ID，禁止传文件路径"
-                  }
-                },
-                "required": [
-                  "project"
-                ]
+                "$ref": "#/components/schemas/ProjectForm"
               }
             }
           }
         },
         "responses": {
           "201": {
-            "description": "执行成功",
+            "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
@@ -189,60 +99,10 @@
                       "description": "说明"
                     },
                     "data": {
-                      "type": "object",
-                      "properties": {
-                        "framework": {
-                          "type": "string",
-                          "enum": [
-                            "koa",
-                            "nestjs",
-                            "unknown"
-                          ],
-                          "description": "扫描时选定的项目框架"
-                        },
-                        "entry": {
-                          "type": "string",
-                          "description": "项目内相对启动入口；可在构建完成前识别"
-                        },
-                        "workerEntries": {
-                          "type": "array",
-                          "description": "扫描确认的项目内独立 BullMQ Worker 启动入口",
-                          "items": {
-                            "type": "string"
-                          }
-                        },
-                        "routes": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/Route"
-                          }
-                        },
-                        "warnings": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "description": "扫描提示"
-                          }
-                        },
-                        "project": {
-                          "type": "string",
-                          "description": "从 projects 取得的项目 ID，禁止传文件路径"
-                        }
-                      },
-                      "required": [
-                        "framework",
-                        "workerEntries",
-                        "routes",
-                        "warnings",
-                        "project"
-                      ]
+                      "$ref": "#/components/schemas/Catalog"
                     }
                   },
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ]
+                  "required": ["code", "message", "data"]
                 }
               }
             }
@@ -255,34 +115,21 @@
     },
     "/api/call-graph/graph": {
       "post": {
-        "summary": "解析接口静态调用图",
+        "summary": "读取在线实例的调用图",
+        "description": "以 scan 的 routeId 选择接口。节点用 service 标识所属服务。",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "project": {
-                    "type": "string",
-                    "description": "从 projects 取得的项目 ID，禁止传文件路径"
-                  },
-                  "routeId": {
-                    "type": "string",
-                    "description": "扫描结果中的接口 ID"
-                  }
-                },
-                "required": [
-                  "project",
-                  "routeId"
-                ]
+                "$ref": "#/components/schemas/RouteForm"
               }
             }
           }
         },
         "responses": {
           "201": {
-            "description": "执行成功",
+            "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
@@ -297,62 +144,10 @@
                       "description": "说明"
                     },
                     "data": {
-                      "type": "object",
-                      "properties": {
-                        "nodes": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/Method"
-                          }
-                        },
-                        "edges": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "from": {
-                                "type": "string",
-                                "description": "调用方 ID"
-                              },
-                              "to": {
-                                "type": "string",
-                                "description": "被调用方 ID"
-                              }
-                            },
-                            "required": [
-                              "from",
-                              "to"
-                            ]
-                          }
-                        },
-                        "roots": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "description": "入口方法 ID"
-                          }
-                        },
-                        "warnings": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "description": "解析提示"
-                          }
-                        }
-                      },
-                      "required": [
-                        "nodes",
-                        "edges",
-                        "roots",
-                        "warnings"
-                      ]
+                      "$ref": "#/components/schemas/Graph"
                     }
                   },
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ]
+                  "required": ["code", "message", "data"]
                 }
               }
             }
@@ -365,33 +160,21 @@
     },
     "/api/call-graph/start": {
       "post": {
-        "summary": "启动目标项目的探针进程",
+        "summary": "开始监听真实请求",
+        "description": "默认只接收第一个匹配请求。可精确筛选实例、链路 ID 和用户 ID。同一个控制台会话一次只能开始一个监听。 缺省仅采集关系与耗时。采样比例和每秒上限仅用于 continuous 模式。",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "project": {
-                    "type": "string",
-                    "description": "从 projects 取得的项目 ID，禁止传文件路径"
-                  },
-                  "routeId": {
-                    "type": "string",
-                    "description": "可选，指定后只采集选中的接口"
-                  }
-                },
-                "required": [
-                  "project"
-                ]
+                "$ref": "#/components/schemas/StartForm"
               }
             }
           }
         },
         "responses": {
           "201": {
-            "description": "执行成功",
+            "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
@@ -406,61 +189,40 @@
                       "description": "说明"
                     },
                     "data": {
-                      "type": "object",
-                      "properties": {
-                        "sessionId": {
-                          "type": "string",
-                          "format": "uuid",
-                          "description": "启动探针返回的会话 ID"
-                        }
-                      },
-                      "required": [
-                        "sessionId"
-                      ]
+                      "$ref": "#/components/schemas/StartResult"
                     }
                   },
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ]
+                  "required": ["code", "message", "data"]
                 }
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
-        },
-        "description": "需要已授权的探针会话。收到 X-Probe-Authorization 为 required 的 403 时先验证探针令牌。"
+        }
       }
     },
     "/api/call-graph/stop": {
       "post": {
-        "summary": "停止当前账号的探针进程",
+        "summary": "停止本控制台的监听",
+        "description": "不终止业务进程。回放保留期间可以重复停止同一监听。",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "sessionId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "启动探针返回的会话 ID"
-                  }
-                },
-                "required": [
-                  "sessionId"
-                ]
+                "$ref": "#/components/schemas/SessionForm"
               }
             }
           }
         },
         "responses": {
           "201": {
-            "description": "执行成功",
+            "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
@@ -475,22 +237,10 @@
                       "description": "说明"
                     },
                     "data": {
-                      "type": "object",
-                      "properties": {
-                        "ok": {
-                          "type": "boolean"
-                        }
-                      },
-                      "required": [
-                        "ok"
-                      ]
+                      "$ref": "#/components/schemas/StopResult"
                     }
                   },
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ]
+                  "required": ["code", "message", "data"]
                 }
               }
             }
@@ -498,51 +248,62 @@
           "default": {
             "$ref": "#/components/responses/Error"
           }
-        },
-        "description": "需要已授权的探针会话。收到 X-Probe-Authorization 为 required 的 403 时先验证探针令牌。"
+        }
       }
     },
     "/api/call-graph/events": {
       "get": {
-        "summary": "订阅和续读请求事件",
+        "summary": "订阅并续读调用事件",
+        "description": "每个非空行是一条 LiveEvent。序号严格大于 after。空行标记回放完成或用于保活。历史已淘汰时返回 410，归属不符或监听已清理时返回 404。",
         "parameters": [
           {
             "name": "sessionId",
             "in": "query",
             "required": true,
             "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "启动探针返回的会话 ID"
+              "$ref": "#/components/schemas/SessionId"
             }
           },
           {
             "name": "after",
             "in": "query",
-            "description": "已收到的最后序号，默认为 0",
+            "description": "已收到的最后序号",
             "schema": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "default": 0
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "每行一个事件。按 requestId 合并请求、方法、队列和响应。空行表示历史发送完毕或保活。终止事件后关闭响应。",
+            "description": "按请求 ID 区分并发链路，收到终态后结束响应",
             "content": {
               "application/x-ndjson": {
                 "schema": {
                   "type": "string"
                 },
-                "example": "{\"type\":\"request\",\"requestId\":\"example-request\",\"routeId\":\"GET /items/:id\",\"method\":\"GET\",\"path\":\"/items/42\",\"startedAt\":1795435200000,\"requestHeaders\":{\"accept\":\"application/json\"},\"parameters\":{\"query\":{}},\"seq\":3}\n{\"type\":\"requestParams\",\"requestId\":\"example-request\",\"parameters\":{\"path\":{\"id\":\"42\"}},\"seq\":4}\n{\"type\":\"end\",\"requestId\":\"example-request\",\"status\":200,\"durationMs\":8,\"dropped\":0,\"responseHeaders\":{\"content-type\":\"application/json\"},\"responseBody\":{\"id\":42},\"seq\":5}\n"
+                "x-ndjson-record": {
+                  "$ref": "#/components/schemas/LiveEvent"
+                },
+                "example": "{\"type\":\"status\",\"state\":\"starting\",\"seq\":1}\n{\"type\":\"status\",\"state\":\"listening\",\"seq\":2}\n{\"type\":\"request\",\"requestId\":\"request-1\",\"traceId\":\"trace-1\",\"routeId\":\"GET /items/:id\",\"service\":\"gateway-service\",\"instanceId\":\"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee\",\"method\":\"GET\",\"path\":\"/items/:id\",\"startedAt\":1795435200000,\"seq\":3,\"captureLevel\":\"timing\"}\n{\"type\":\"enter\",\"requestId\":\"request-1\",\"callId\":\"1\",\"parentId\":null,\"startedAt\":1795435200001,\"node\":{\"id\":\"items.get\",\"name\":\"Items.get\",\"service\":\"gateway-service\",\"file\":\"Items\",\"line\":0},\"seq\":4}\n{\"type\":\"leave\",\"requestId\":\"request-1\",\"callId\":\"1\",\"durationMs\":5,\"state\":\"ok\",\"seq\":5}\n{\"type\":\"end\",\"requestId\":\"request-1\",\"status\":200,\"durationMs\":8,\"dropped\":0,\"aborted\":false,\"seq\":6}\n{\"type\":\"status\",\"state\":\"stopped\",\"message\":\"已捕获一次请求\",\"seq\":7}\n"
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
           },
           "default": {
             "$ref": "#/components/responses/Error"
           }
-        },
-        "description": "需要已授权的探针会话。收到 X-Probe-Authorization 为 required 的 403 时先验证探针令牌。"
+        }
       }
     }
   },
@@ -579,66 +340,292 @@
                   "nullable": true
                 }
               },
-              "required": [
-                "code",
-                "message",
-                "data"
-              ]
+              "required": ["code", "message", "data"]
             }
           }
         }
       }
     },
     "schemas": {
-      "Method": {
+      "ServiceId": {
+        "type": "string",
+        "enum": [
+          "config-service",
+          "gateway-service",
+          "system-service",
+          "middleware-service",
+          "rag-service"
+        ],
+        "description": "使用 projects 返回的服务标识"
+      },
+      "InstanceId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "在线实例 ID，省略时选择该服务的全部在线实例"
+      },
+      "RouteId": {
+        "type": "string",
+        "description": "scan 返回的接口 ID，原样传入",
+        "minLength": 1,
+        "maxLength": 2048,
+        "pattern": "\\S"
+      },
+      "SessionId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "start 返回的监听会话 ID"
+      },
+      "Mode": {
+        "type": "string",
+        "enum": ["next", "continuous"],
+        "default": "next",
+        "description": "next 捕获下一次匹配请求，continuous 持续监听至手动停止、服务断开或会话过期"
+      },
+      "Instance": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
-            "description": "源码方法或 BullMQ 节点的标识"
+            "format": "uuid"
           },
           "name": {
             "type": "string",
-            "description": "方法显示名"
-          },
-          "anonymous": {
-            "type": "boolean",
-            "description": "由源码识别的匿名函数，画布自动折叠该节点"
-          },
-          "computationOnly": {
-            "type": "boolean",
-            "description": "所选接口的源码分析确认此方法及其已解析的调用均为同步内存计算。未知或者缺失时保留显示。"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "queue",
-              "worker"
-            ],
-            "description": "BullMQ 入队或 Worker 执行节点"
-          },
-          "file": {
-            "type": "string",
-            "description": "项目相对路径；BullMQ 节点显示 BullMQ"
-          },
-          "line": {
-            "type": "integer",
-            "description": "源码行号，从 1 开始；BullMQ 节点为 0"
+            "description": "实例显示名"
           }
         },
-        "required": [
-          "id",
-          "name",
-          "file",
-          "line"
-        ]
+        "required": ["id", "name"]
+      },
+      "Project": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ServiceId"
+          },
+          "name": {
+            "type": "string",
+            "description": "服务显示名"
+          },
+          "supportsUserFilter": {
+            "type": "boolean",
+            "description": "是否支持按业务会话用户筛选"
+          },
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Instance"
+            }
+          }
+        },
+        "required": ["id", "name", "instances", "supportsUserFilter"]
+      },
+      "ActiveSession": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/ServiceId"
+          },
+          "instanceId": {
+            "$ref": "#/components/schemas/InstanceId"
+          },
+          "routeId": {
+            "$ref": "#/components/schemas/RouteId"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "traceId": {
+            "type": "string",
+            "description": "精确匹配链路 ID",
+            "pattern": "^\\S+$",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "userId": {
+            "type": "string",
+            "description": "精确匹配用户 ID",
+            "pattern": "^\\S+$",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "sessionId": {
+            "$ref": "#/components/schemas/SessionId"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "监听截止时间，Unix 毫秒时间戳"
+          },
+          "captureLevel": {
+            "$ref": "#/components/schemas/CaptureLevel"
+          },
+          "sampleRate": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100,
+            "description": "连续监听在每个实例按百分比采样。仅对匹配的入口生效。"
+          },
+          "maxRequestsPerSecond": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "default": 0,
+            "description": "连续监听每实例每秒采集上限，0 表示不限制。"
+          }
+        },
+        "required": ["project", "routeId", "sessionId", "mode", "expiresAt", "captureLevel"]
+      },
+      "Projects": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "list": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Project"
+            }
+          },
+          "activeSession": {
+            "$ref": "#/components/schemas/ActiveSession"
+          }
+        },
+        "required": ["enabled", "list"]
+      },
+      "ProjectForm": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/ServiceId"
+          },
+          "instanceId": {
+            "$ref": "#/components/schemas/InstanceId"
+          }
+        },
+        "required": ["project"]
+      },
+      "RouteForm": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/ServiceId"
+          },
+          "instanceId": {
+            "$ref": "#/components/schemas/InstanceId"
+          },
+          "routeId": {
+            "$ref": "#/components/schemas/RouteId"
+          }
+        },
+        "required": ["project", "routeId"]
+      },
+      "StartForm": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/ServiceId"
+          },
+          "instanceId": {
+            "$ref": "#/components/schemas/InstanceId"
+          },
+          "routeId": {
+            "$ref": "#/components/schemas/RouteId"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "traceId": {
+            "type": "string",
+            "description": "精确匹配链路 ID",
+            "pattern": "^\\S+$",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "userId": {
+            "type": "string",
+            "description": "精确匹配用户 ID",
+            "pattern": "^\\S+$",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "captureLevel": {
+            "$ref": "#/components/schemas/CaptureLevel"
+          },
+          "sampleRate": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100,
+            "description": "连续监听在每个实例按百分比采样。仅对匹配的入口生效。"
+          },
+          "maxRequestsPerSecond": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "default": 0,
+            "description": "连续监听每实例每秒采集上限，0 表示不限制。"
+          }
+        },
+        "required": ["project", "routeId"]
+      },
+      "StartResult": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "$ref": "#/components/schemas/SessionId"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "监听截止时间，Unix 毫秒时间戳"
+          },
+          "captureLevel": {
+            "$ref": "#/components/schemas/CaptureLevel"
+          },
+          "sampleRate": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100,
+            "description": "连续监听在每个实例按百分比采样。仅对匹配的入口生效。"
+          },
+          "maxRequestsPerSecond": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "default": 0,
+            "description": "连续监听每实例每秒采集上限，0 表示不限制。"
+          }
+        },
+        "required": ["sessionId", "mode", "expiresAt", "captureLevel"]
+      },
+      "SessionForm": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "$ref": "#/components/schemas/SessionId"
+          }
+        },
+        "required": ["sessionId"]
+      },
+      "StopResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": ["ok"]
       },
       "Route": {
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "description": "接口 ID"
+            "$ref": "#/components/schemas/RouteId"
           },
           "method": {
             "type": "string",
@@ -646,24 +633,414 @@
           },
           "path": {
             "type": "string",
-            "description": "匹配路径模板"
+            "description": "接口路径模板"
           },
           "file": {
             "type": "string",
-            "description": "路由声明相对文件"
+            "description": "实例上报的路由来源"
           },
           "line": {
             "type": "integer",
-            "description": "路由声明行号"
+            "description": "来源行号，未知时可为 0"
+          }
+        },
+        "required": ["id", "method", "path", "file", "line"]
+      },
+      "Catalog": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/ServiceId"
+          },
+          "instanceId": {
+            "$ref": "#/components/schemas/InstanceId"
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Route"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["project", "routes", "warnings"]
+      },
+      "Method": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "方法节点标识"
+          },
+          "name": {
+            "type": "string",
+            "description": "方法名"
+          },
+          "service": {
+            "$ref": "#/components/schemas/ServiceId"
+          },
+          "file": {
+            "type": "string",
+            "description": "实例上报的节点来源"
+          },
+          "line": {
+            "type": "integer",
+            "description": "来源行号，未知时可为 0"
+          },
+          "anonymous": {
+            "type": "boolean"
+          },
+          "computationOnly": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["queue", "worker"]
+          }
+        },
+        "required": ["id", "name", "file", "line"]
+      },
+      "Graph": {
+        "type": "object",
+        "properties": {
+          "roots": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "入口节点标识"
+            }
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Method"
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "description": "调用方节点标识"
+                },
+                "to": {
+                  "type": "string",
+                  "description": "被调用方节点标识"
+                }
+              },
+              "required": ["from", "to"]
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["roots", "nodes", "edges", "warnings"]
+      },
+      "StatusEvent": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "本会话内单调递增的事件序号"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["status"]
+          },
+          "state": {
+            "type": "string",
+            "enum": ["starting", "listening", "stopped", "error"]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["seq", "type", "state"]
+      },
+      "WarningEvent": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "本会话内单调递增的事件序号"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["warning"]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["seq", "type", "message"]
+      },
+      "RequestEvent": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "本会话内单调递增的事件序号"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["request"]
+          },
+          "requestId": {
+            "type": "string",
+            "description": "在本次监听中区分并发请求"
+          },
+          "service": {
+            "$ref": "#/components/schemas/ServiceId"
+          },
+          "instanceId": {
+            "$ref": "#/components/schemas/InstanceId"
+          },
+          "routeId": {
+            "$ref": "#/components/schemas/RouteId"
+          },
+          "traceId": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix 毫秒时间戳"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "requestHeaders": {
+            "description": "经过脱敏和采集上限处理的 JSON 快照，类型由实际值决定",
+            "nullable": true
+          },
+          "parameters": {
+            "description": "经过脱敏和采集上限处理的 JSON 快照，类型由实际值决定",
+            "nullable": true
+          },
+          "captureLevel": {
+            "$ref": "#/components/schemas/CaptureLevel"
           }
         },
         "required": [
-          "id",
+          "seq",
+          "type",
+          "requestId",
+          "service",
+          "instanceId",
+          "routeId",
+          "traceId",
+          "startedAt",
           "method",
           "path",
-          "file",
-          "line"
+          "captureLevel"
         ]
+      },
+      "ParamsEvent": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "本会话内单调递增的事件序号"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["requestParams"]
+          },
+          "requestId": {
+            "type": "string",
+            "description": "在本次监听中区分并发请求"
+          },
+          "parameters": {
+            "description": "经过脱敏和采集上限处理的 JSON 快照，类型由实际值决定",
+            "nullable": true
+          }
+        },
+        "required": ["seq", "type", "requestId", "parameters"],
+        "description": "仅在 inputs 和 full 模式补充请求参数。"
+      },
+      "EnterEvent": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "本会话内单调递增的事件序号"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["enter"]
+          },
+          "requestId": {
+            "type": "string",
+            "description": "在本次监听中区分并发请求"
+          },
+          "callId": {
+            "type": "string",
+            "description": "在当前请求中区分每次方法调用"
+          },
+          "parentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix 毫秒时间戳"
+          },
+          "node": {
+            "$ref": "#/components/schemas/Method"
+          },
+          "args": {
+            "description": "选择 inputs 或 full 时可用的安全入参快照。",
+            "nullable": true
+          }
+        },
+        "required": ["seq", "type", "requestId", "callId", "parentId", "node"]
+      },
+      "LeaveEvent": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "本会话内单调递增的事件序号"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["leave"]
+          },
+          "requestId": {
+            "type": "string",
+            "description": "在本次监听中区分并发请求"
+          },
+          "callId": {
+            "type": "string",
+            "description": "在当前请求中区分每次方法调用"
+          },
+          "state": {
+            "type": "string",
+            "enum": ["ok", "error"]
+          },
+          "durationMs": {
+            "type": "number",
+            "minimum": 0,
+            "description": "实际耗时，单位为毫秒"
+          },
+          "result": {
+            "description": "仅 full 模式可用的安全结果或异常标记。",
+            "nullable": true
+          },
+          "parameters": {
+            "type": "object",
+            "description": "下游 HTTP 节点在 inputs 模式后补的已解析请求参数。"
+          }
+        },
+        "required": ["seq", "type", "requestId", "callId", "state", "durationMs"]
+      },
+      "EndEvent": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "本会话内单调递增的事件序号"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["end"]
+          },
+          "requestId": {
+            "type": "string",
+            "description": "在本次监听中区分并发请求"
+          },
+          "status": {
+            "type": "integer",
+            "description": "HTTP 状态码"
+          },
+          "durationMs": {
+            "type": "number",
+            "minimum": 0,
+            "description": "实际耗时，单位为毫秒"
+          },
+          "dropped": {
+            "type": "integer",
+            "description": "因限额未采集的调用数"
+          },
+          "aborted": {
+            "type": "boolean"
+          },
+          "parameters": {
+            "description": "经过脱敏和采集上限处理的 JSON 快照，类型由实际值决定",
+            "nullable": true
+          },
+          "responseHeaders": {
+            "description": "经过脱敏和采集上限处理的 JSON 快照，类型由实际值决定",
+            "nullable": true
+          },
+          "responseBody": {
+            "description": "经过脱敏和采集上限处理的 JSON 快照，类型由实际值决定",
+            "nullable": true
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "目标连接中断，尚未收到该请求的实际结束信息时为 true"
+          }
+        },
+        "required": ["seq", "type", "requestId"],
+        "description": "已完整结束的请求包含状态码、耗时和省略数量。连接中断时标记 aborted，无法确认的字段可以缺失。 响应快照仅在 full 模式采集。"
+      },
+      "LiveEvent": {
+        "description": "NDJSON 每个非空行的对象格式",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/StatusEvent"
+          },
+          {
+            "$ref": "#/components/schemas/WarningEvent"
+          },
+          {
+            "$ref": "#/components/schemas/RequestEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ParamsEvent"
+          },
+          {
+            "$ref": "#/components/schemas/EnterEvent"
+          },
+          {
+            "$ref": "#/components/schemas/LeaveEvent"
+          },
+          {
+            "$ref": "#/components/schemas/EndEvent"
+          }
+        ]
+      },
+      "CaptureLevel": {
+        "type": "string",
+        "enum": ["timing", "inputs", "full"],
+        "default": "timing",
+        "description": "timing 只记录调用关系、状态与耗时，inputs 同时采集入参，full 同时采集入参与出参。"
       }
     }
   }

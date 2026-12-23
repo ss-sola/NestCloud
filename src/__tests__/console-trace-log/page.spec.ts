@@ -70,6 +70,12 @@ function find<T extends HTMLElement = HTMLElement>(selector: string) {
   if (!item) throw new Error(selector + ' 缺失：' + document.body.textContent?.trim().slice(-220));
   return item;
 }
+function sourceOptions() {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>('[data-job-options] [role="option"]'),
+    (item) => item.textContent,
+  );
+}
 function press(name: string) {
   const control = Array.from(document.querySelectorAll('button')).find(
     (button) => button.textContent?.trim() === name,
@@ -127,9 +133,11 @@ it('所有来源为默认项，列表和详情通过同源会话查询并原样�
   const select = find<HTMLInputElement>('[data-jobs]');
   expect(select.placeholder).toBe('全部来源');
   expect(select.value).toBe('');
-  expect([...select.list!.options].map((item) => item.value)).toEqual([job, 'another']);
+  expect(sourceOptions()).toEqual([job, 'another']);
   expect(document.querySelector('[data-custom-job]')).toBeNull();
-  select.value = job;
+  select.click();
+  find('[data-job-options] [role=option]').click();
+  expect(select.value).toBe(job);
   find<HTMLInputElement>('[data-search]').value = service;
   find<HTMLInputElement>('[data-status]').value = '500';
   press('查询');
@@ -288,7 +296,7 @@ it('来源建议不可用时仍可在原输入框精确查询，清空恢复所�
   await vi.waitFor(() => expect(find('[data-list]').textContent).toContain('当前范围内'));
   expect(find('[data-source-text]').textContent).toContain('来源查询暂不可用');
   const input = find<HTMLInputElement>('[data-jobs]');
-  expect(input.list!.options).toHaveLength(0);
+  expect(sourceOptions()).toHaveLength(0);
   input.value = ' ' + job + ' ';
   press('查询');
   expect(requests.at(-1)?.searchParams.get('job')).toBe(' ' + job + ' ');
@@ -314,17 +322,17 @@ it('更换日期移除无记录的旧来源，迟到的建议不覆盖直接输�
     find('[data-day][aria-current="date"]').click();
     find('[data-day][aria-current="date"]').click();
   };
-  await vi.waitFor(() => expect(input.list!.options).toHaveLength(1));
+  await vi.waitFor(() => expect(sourceOptions()).toHaveLength(1));
   input.value = 'old';
   chooseToday();
   complete(data({ configured: true, jobs: ['new'] }));
   await vi.waitFor(() => expect(input.value).toBe(''));
-  expect([...input.list!.options].map((option) => option.value)).toEqual(['new']);
+  expect(sourceOptions()).toEqual(['new']);
   input.value = 'new';
   chooseToday();
   input.value = 'manual/研发';
   complete(data({ configured: true, jobs: [] }));
-  await vi.waitFor(() => expect(input.list!.options).toHaveLength(0));
+  await vi.waitFor(() => expect(sourceOptions()).toHaveLength(0));
   expect(input.value).toBe('manual/研发');
   press('查询');
   expect(requests.at(-1)?.searchParams.get('job')).toBe(input.value);
@@ -387,7 +395,7 @@ it('本地导入通过 Worker 读取，浏览列表、展开详情、统计排�
   expect(find('[data-file-info]').textContent).toContain('已跳过 1 条无效记录');
   expect(find('[data-date]').textContent).toBe('文件全部日期');
   const field = find<HTMLInputElement>('[data-jobs]');
-  expect([...field.list!.options].map((option) => option.value)).toEqual([job]);
+  expect(sourceOptions()).toEqual([job]);
   expect(field.value).toBe('');
   press('查看链路');
   await vi.waitFor(() => expect(find('[data-export]').hidden).toBe(false));

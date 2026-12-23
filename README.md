@@ -25,7 +25,7 @@ pnpm start:dev
 
 示例配置使用端口 3001 和 API 前缀 `api`。控制台地址为 [http://localhost:3001/public/](http://localhost:3001/public/)，客户端将 `RegistryUrl` 设为 `["http://localhost:3001"]`。部署时从仓库根目录执行以下命令，并将 `public/` 与 `dist/` 同级保留。
 
-控制台的 TypeScript 源码位于 `console/`。`pnpm start:dev` 同时监听后端和控制台改动，修改控制台后刷新浏览器即可。`pnpm build:console` 编译浏览器模块到 `public/js/`，并将 pnpm 安装的 Bootstrap 和 Monaco 复制到 `public/vendor/`。完整构建也会执行这一步。部署时请保留构建后的整个 `public/` 目录和 `runtime/call-graph/` 运行时。
+控制台的 TypeScript 源码位于 `console/`。`pnpm start:dev` 同时监听后端和控制台改动，修改控制台后刷新浏览器即可。`pnpm build:console` 编译浏览器模块到 `public/js/`，并将 pnpm 安装的 Bootstrap 和 Monaco 复制到 `public/vendor/`。完整构建也会执行这一步。部署时保留完整的 `public/`、`dist/` 和生产依赖。
 
 ```powershell
 pnpm build
@@ -35,9 +35,9 @@ pnpm start:prod
 ## 日志与调用图
 
 - [集中日志](http://localhost:3001/public/#trace-log) 支持在浏览器内导入 V1 日志文件。设置 `TraceLogLokiUrl` 后可按时间范围查询所有 V1 来源，选择来源即可筛选。[接入与查询](docs/trace-log/README.md)
-- [接口调用图](http://localhost:3001/public/#call-graph) 从 `CallGraphProjects` 选择可信项目进行静态扫描。实时探针默认关闭，单独授权后由 NestCloud 按需启动目标子进程。[运行条件和配置](docs/call-graph/实现逻辑.md)
+- [接口调用图](http://localhost:3001/public/#call-graph) 选择已在线的 NestCloud 自身或 SolaCloud 服务及接口，默认捕获下一次请求。连续监听可跟随最新请求或锁定一条请求查看实时调用、入参和耗时。[运行条件和配置](docs/call-graph/实现逻辑.md)
 
-在线日志查询和项目扫描使用[控制台会话](docs/project/部署与可观测性.md#控制面鉴权)。两个页面沿用同一入口和端口。
+在线日志与实时监听使用[控制台会话](docs/project/部署与可观测性.md#控制面鉴权)。两个页面沿用同一入口和端口。
 
 ## Docker 打包
 

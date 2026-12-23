@@ -1,25 +1,21 @@
-import type { ProcessMetricsSnapshot } from '@nest-cloud/sdk';
+import type { ProcessMetricsSnapshot, ProcessMetricsAddress } from '@nest-cloud/sdk';
 
-export interface ServiceMonitorTarget {
+export interface ServiceMonitorTarget extends ProcessMetricsAddress {
   id: string;
   name: string;
-  host: string;
-  port: number;
-  scheme: 'http:' | 'https:';
 }
 
 export type ServiceMonitorResource = 'cpu' | 'memory' | 'disk';
 
 export interface ServiceMonitorRow extends ServiceMonitorTarget {
-  status: 'pending' | 'available' | 'unavailable' | 'failed' | 'stale';
+  status: 'pending' | 'available' | 'stale';
   metrics?: ProcessMetricsSnapshot;
   highUsage?: ServiceMonitorResource[];
 }
 
-export interface ServiceMonitorCache {
-  lastCompletedAt: string;
-  registryUnavailable: boolean;
-  entries: ServiceMonitorCacheEntry[];
+export interface ServiceMonitorConnection {
+  publish(metrics: unknown): void;
+  disconnect(): void;
 }
 
 export interface ServiceMonitorCacheEntry {

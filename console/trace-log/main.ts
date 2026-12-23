@@ -1,5 +1,6 @@
 import { online, TraceAccessError, type TraceLogScope, type TraceSource } from './api.js';
 import { bindCalendar } from './calendar.js';
+import { bindSourcePicker } from './source-picker.js';
 import { TraceDetail } from './detail.js';
 import { FileSource } from './file-source.js';
 import { filePageSize, TraceTables, type OpenTrace } from './tables.js';
@@ -32,8 +33,6 @@ export function mountTraceLog(root: HTMLElement): () => void {
   const get = <T extends HTMLElement = HTMLElement>(name: string) =>
     root.querySelector<T>('[data-' + name + ']')!;
   const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-tab]'));
-  const jobInput = get<HTMLInputElement>('jobs');
-  const jobOptions = get<HTMLDataListElement>('job-options');
   const search = get<HTMLInputElement>('search');
   const status = get<HTMLInputElement>('status');
   const threshold = get<HTMLInputElement>('threshold');
@@ -48,6 +47,7 @@ export function mountTraceLog(root: HTMLElement): () => void {
   const sourceInfo = get('source-info');
   const formError = get('form-error');
   const lifetime = new AbortController();
+  const jobs = bindSourcePicker(root, lifetime.signal);
   let active: Tab = 'errors';
   let source: TraceSource = online;
   let file: FileSource | undefined;
@@ -62,6 +62,7 @@ export function mountTraceLog(root: HTMLElement): () => void {
   });
   const detail = new TraceDetail(root);
   const open: OpenTrace = (traceId, scope, initialView = 'graph') => {
+    jobs.close();
     calendar.close();
     void detail.open({
       source,
@@ -76,19 +77,11 @@ export function mountTraceLog(root: HTMLElement): () => void {
   };
   const tables = new TraceTables(root, open);
 
-  // 候选列表只显示真实来源。输入值独立保存，迟到的请求不能覆盖用户刚输入的内容。
-  function setSources(jobs: string[]) {
-    const labels = new Set(jobs.filter((job) => job.trim()));
-    jobOptions.replaceChildren(...Array.from(labels, (job) => new Option(job, job)));
-  }
-
   async function discover(reload: boolean) {
     sourceRequest?.abort();
     sourceRequest = new AbortController();
     const { signal } = sourceRequest;
-    const previous = jobInput.value;
-    const wasSuggested =
-      !!previous && Array.from(jobOptions.options).some((option) => option.value === previous);
+    jobs.loading();
     sourceInfo.hidden = true;
     try {
       const result = file
@@ -96,16 +89,14 @@ export function mountTraceLog(root: HTMLElement): () => void {
         : await online.sources(calendar.range, signal);
       if (signal.aborted) return;
       unavailable = result.configured ? undefined : '当前未配置 Loki，可导入本地日志文件。';
-      if (wasSuggested && jobInput.value === previous && !result.jobs.includes(previous))
-        jobInput.value = '';
-      setSources(result.jobs);
+      jobs.setSources(result.jobs);
       if (unavailable) {
         sourceInfo.hidden = false;
         get('source-text').textContent = unavailable;
       }
     } catch (error) {
       if (signal.aborted) return;
-      setSources([]);
+      jobs.setSources([], false);
       unavailable = error instanceof TraceAccessError ? error.message : undefined;
       sourceInfo.hidden = false;
       get('source-text').textContent =
@@ -120,11 +111,12 @@ export function mountTraceLog(root: HTMLElement): () => void {
   }
 
   function readScope(): TraceLogScope {
-    return { ...calendar.range, job: jobInput.value.trim() ? jobInput.value : undefined };
+    return { ...calendar.range, job: jobs.value };
   }
 
   function resetFields() {
     form.reset();
+    jobs.reset();
     calendar.reset(!!file);
     get('services').replaceChildren();
     setMessage(formError);
@@ -190,6 +182,7 @@ export function mountTraceLog(root: HTMLElement): () => void {
   }
 
   function submit() {
+    jobs.close();
     setMessage(formError);
     if (!file && unavailable) {
       tables.message(titles[active], '在线查询不可用，仍可导入本地日志文件。');
@@ -260,7 +253,7 @@ export function mountTraceLog(root: HTMLElement): () => void {
       sourceInfo.hidden = true;
       returnOnline.hidden = false;
       setMessage(importStatus);
-      setSources(result.jobs);
+      jobs.setSources(result.jobs);
       resetFields();
       selectTab('files');
       submit();
@@ -314,7 +307,7 @@ export function mountTraceLog(root: HTMLElement): () => void {
     unavailable = undefined;
     setMessage(fileInfo);
     returnOnline.hidden = true;
-    setSources([]);
+    jobs.setSources([]);
     resetFields();
     selectTab('errors');
     tables.message(titles[active], '正在读取日志来源…');

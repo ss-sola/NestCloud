@@ -10,7 +10,7 @@ import {
   type RecordedRequest,
   type Recording,
 } from './apiCallTrace.js';
-import { updateText } from './elements.js';
+import { httpStatus, methodSource, runningTime, updateText } from './elements.js';
 import type { DiagramView, MethodLayout, Position, layoutView } from './model.js';
 import type { ProjectRoute } from './types.js';
 
@@ -35,6 +35,12 @@ export interface SceneEvents {
   toggleBranch: (id: string) => void;
   selectEdge: (key: string) => void;
 }
+interface SceneUpdate {
+  request?: RecordedRequest;
+  interrupted: boolean;
+  live?: Recording['liveReturns'];
+  known: ReadonlySet<string>;
+}
 
 function previewCallOrder(calls: Invocation[] | undefined, width: number) {
   if (!calls?.length) return '';
@@ -45,6 +51,24 @@ function previewCallOrder(calls: Invocation[] | undefined, width: number) {
   )
     labels.pop();
   return labels.join(' ') + (labels.length < calls.length ? ' …' : '');
+}
+
+/** 同一请求内进入顺序固定，未变化的卡片沿用原有文本和动效。 */
+function sameActivity(before?: Activity, after?: Activity) {
+  return (
+    before === after ||
+    (before &&
+      after &&
+      before.state === after.state &&
+      before.count === after.count &&
+      before.errors === after.errors &&
+      before.lastExit === after.lastExit &&
+      before.firstRunningAt === after.firstRunningAt)
+  );
+}
+
+function qualifiedName(node: Position['node']) {
+  return node.service ? node.service + ' · ' + node.name : node.name;
 }
 
 function nodeLabel(name: string) {
@@ -116,18 +140,15 @@ function createCard(
   const { compact, cardWidth: width, cardHeight: height } = layout;
   const isEntry = node.id === httpEntryId;
   const name = isEntry ? 'HTTP 入口 · ' + route.method : node.name;
-  const source = isEntry
-    ? route.path
-    : node.kind === 'queue'
-      ? '队列提交'
-      : node.kind === 'worker'
-        ? '异步任务执行'
-        : node.file.split('/').pop() + ':' + node.line;
-  const title = isEntry
-    ? route.method + ' ' + route.path
-    : node.name + '\n' + node.file + ':' + node.line;
+  const source = isEntry ? route.path : methodSource(node, true);
+  const title = isEntry ? route.method + ' ' + route.path : node.name + '\n' + methodSource(node);
   const group = svg('g', { transform: `translate(${x} ${y})` });
-  const card = svg('g', { class: 'cg-method', 'data-entry': isEntry, 'data-node-id': node.id });
+  const card = svg('g', {
+    class: 'cg-method',
+    'data-entry': isEntry,
+    'data-node-id': node.id,
+    'data-service': node.service,
+  });
   bindActivation(card, name, () => actions.selectNode(node.id));
   const inset = compact ? 9 : 12;
   const innerWidth = width - inset * 2;
@@ -162,28 +183,33 @@ function createCard(
   group.append(card);
   if (fold) group.append(fold);
   let glow: SVGGElement | undefined;
-  function update(
-    request: RecordedRequest | undefined,
-    interrupted: boolean,
-    view: DiagramView,
-    known: boolean,
-  ) {
+  let runningSince: number | undefined;
+  function updateTime(now: number) {
+    updateText(metric, runningTime(runningSince, now));
+  }
+  function update(view: DiagramView, context: SceneUpdate, now: number) {
+    const { request, interrupted, known } = context;
     const { nodeStates, byNode } = view.observed;
     const activity = nodeStates.get(node.id);
-    let current: State = activity?.state ?? 'idle';
-    if (isEntry)
-      current = !request
-        ? 'idle'
-        : request.end
-          ? request.end.status >= 400
-            ? 'error'
-            : 'completed'
-          : interrupted
-            ? 'incomplete'
-            : 'running';
-    const label = current === 'idle' && request ? '未执行' : statuses[current];
+    const entry = isEntry ? httpStatus(request, interrupted) : undefined;
+    const current: State = entry?.state ?? activity?.state ?? 'idle';
+    const label = entry?.label ?? (current === 'idle' && request ? '未执行' : statuses[current]);
     const calls = previewCallOrder(byNode.get(node.id), descriptionWidth);
-    const accessible = (isEntry ? name + ' ' + route.path : name) + '，' + label;
+    const http = request ?? route;
+    const service = isEntry ? request?.service : node.service;
+    const accessible = [
+      service,
+      isEntry ? 'HTTP 入口 · ' + http.method + ' ' + http.path : name,
+      label,
+    ]
+      .filter(Boolean)
+      .join('，');
+    if (isEntry) {
+      if (service && service !== card.dataset.service) card.dataset.service = service;
+      else if (!service && card.dataset.service) delete card.dataset.service;
+      updateText(heading, 'HTTP 入口 · ' + http.method);
+      updateText(file, [service, http.path].filter(Boolean).join(' · '));
+    }
     if (card.getAttribute('aria-label') !== accessible) card.setAttribute('aria-label', accessible);
     if (card.dataset.state !== current) {
       card.dataset.state = current;
@@ -206,25 +232,44 @@ function createCard(
       metric.setAttribute('y', line);
     }
     const detail = [label];
-    if (isEntry && request?.end) detail.push('HTTP ' + request.end.status);
+    if (entry?.status !== undefined) detail.push('HTTP ' + entry.status);
     if (activity) {
       detail.push(activity.count + ' 次');
       if (activity.errors && current === 'running') detail.push(activity.errors + ' 次异常');
     }
-    const duration = isEntry ? request?.end?.durationMs : activity?.lastExit?.durationMs;
+    const duration = isEntry
+      ? entry?.durationMs
+      : current === 'incomplete'
+        ? undefined
+        : activity?.lastExit?.durationMs;
+    runningSince =
+      current === 'running' ? (isEntry ? request?.startedAt : activity?.firstRunningAt) : undefined;
     const time =
-      duration !== undefined ? formatDuration(duration) : !known && !isEntry ? '动态' : '';
+      current === 'running'
+        ? runningTime(runningSince, now)
+        : duration !== undefined
+          ? formatDuration(duration)
+          : !known.has(node.id) && !isEntry
+            ? '动态'
+            : '';
     const status = detail.join(' · ');
-    const space = innerWidth - Math.max(0, time.length * 7);
+    const space = innerWidth - Math.max(runningSince ? 64 : 0, time.length * 7);
     updateText(state, status.length * 8 > space ? label : status);
     updateText(metric, time);
-    updateText(card.firstElementChild!, [title, status, time, calls].filter(Boolean).join('\n'));
+    const caption = isEntry
+      ? [service, http.method + ' ' + http.path].filter(Boolean).join(' · ')
+      : title;
+    updateText(
+      card.firstElementChild!,
+      [caption, status, runningSince ? '' : time, calls].filter(Boolean).join('\n'),
+    );
+    return Boolean(runningSince);
   }
-  return { group, card, update };
+  return { group, card, update, updateTime };
 }
 
 const returnDuration = 650;
-function flash(group: SVGGElement, seq: number) {
+function flash(group: SVGGElement, seq: number, active: Map<SVGGElement, Animation>) {
   const track = group.querySelector<SVGPathElement>('.nc-graph-track');
   if (
     !track ||
@@ -233,6 +278,10 @@ function flash(group: SVGGElement, seq: number) {
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   )
     return;
+  if (active.has(group)) {
+    active.get(group)?.cancel?.();
+    group.querySelector('.cg-return')?.remove();
+  }
   const pulse = svg('path', {
     class: 'cg-return',
     d: track.getAttribute('d')!,
@@ -240,16 +289,21 @@ function flash(group: SVGGElement, seq: number) {
     'data-return-seq': seq,
   });
   group.append(pulse);
+  // 轨迹从调用方指向被调用方。成功返回从末端沿原路径反向流回。
   const animation = pulse.animate(
     [
-      { strokeDashoffset: '12', opacity: 0 },
-      { strokeDashoffset: '0', opacity: 1, offset: 0.1 },
-      { strokeDashoffset: '-86', opacity: 1, offset: 0.88 },
       { strokeDashoffset: '-100', opacity: 0 },
+      { strokeDashoffset: '-86', opacity: 1, offset: 0.1 },
+      { strokeDashoffset: '0', opacity: 1, offset: 0.88 },
+      { strokeDashoffset: '12', opacity: 0 },
     ],
     { duration: returnDuration, easing: 'linear' },
   );
-  animation.onfinish = animation.oncancel = () => pulse.remove();
+  active.set(group, animation);
+  animation.onfinish = animation.oncancel = () => {
+    pulse.remove();
+    if (active.get(group) === animation) active.delete(group);
+  };
 }
 
 /** 拓扑变化才重建节点和曲线。普通 enter/leave 批次只更新文本及状态。 */
@@ -258,6 +312,10 @@ export class MethodScene {
   readonly branches: ReturnType<typeof layoutView>['branches'];
   private readonly cards = new Map<string, ReturnType<typeof createCard>>();
   private readonly links = new Map<string, SVGGElement>();
+  private readonly timers = new Set<ReturnType<typeof createCard>>();
+  private readonly returns = new Map<SVGGElement, Animation>();
+  private previousStates?: ReadonlyMap<string, Activity>;
+  private previousRequestId?: string;
 
   constructor(
     world: SVGGElement,
@@ -280,7 +338,7 @@ export class MethodScene {
           height: 22,
           overflow: 'hidden',
         });
-        label.append(svg('text', { y: 15 }, owner.name + ' · ' + count + ' 个下游方法'));
+        label.append(svg('text', { y: 15 }, qualifiedName(owner) + ' · ' + count + ' 个下游方法'));
         family.append(svg('rect', { x, y, width, height, rx: 36 }), label);
         fragment.append(family);
       }
@@ -293,16 +351,25 @@ export class MethodScene {
       const to = layout.positions.get(edge.to)!;
       const key = edgeKey(edge);
       const path = connect?.(edge.from, edge.to) || compactConnector(from, to, layout);
+      const crossService =
+        from.node.service && to.node.service && from.node.service !== to.node.service;
+      const label = qualifiedName(from.node) + ' → ' + qualifiedName(to.node);
       const group = createGraphEdge(
-        { id: 'link-' + this.links.size, parentId: edge.from, ...endpoints(path), path },
-        { label: from.node.name + ' → ' + to.node.name, onToggle: () => actions.selectEdge(key) },
+        {
+          id: 'link-' + this.links.size,
+          parentId: edge.from,
+          ...endpoints(path),
+          path,
+          kind: crossService ? 'between' : 'inside',
+        },
+        { label, onToggle: () => actions.selectEdge(key) },
       );
       group.dataset.from = edge.from;
       group.dataset.to = edge.to;
       if ('owners' in layout && layout.owners.get(edge.to) !== edge.from)
         group.dataset.branch = 'shared';
       group.dataset.playbackState = 'pending';
-      group.setAttribute('aria-label', '调用连线：' + from.node.name + ' → ' + to.node.name);
+      group.setAttribute('aria-label', '调用连线：' + label);
       this.links.set(key, group);
       fragment.append(group);
     }
@@ -310,7 +377,7 @@ export class MethodScene {
       const fold = branches.childCounts.get(id)
         ? foldButton(
             id,
-            id === httpEntryId ? 'HTTP 入口' : pos.node.name,
+            id === httpEntryId ? 'HTTP 入口' : qualifiedName(pos.node),
             !collapsed.has(id),
             layout,
             actions,
@@ -321,6 +388,10 @@ export class MethodScene {
       fragment.append(item.group);
     }
     world.replaceChildren(fragment);
+  }
+
+  hasEdge(key: string) {
+    return this.links.has(key);
   }
 
   highlight(nodeId?: string, selectedEdge?: string) {
@@ -336,15 +407,40 @@ export class MethodScene {
     }
   }
 
-  update(
-    view: DiagramView,
-    known: ReadonlySet<string>,
-    request: RecordedRequest | undefined,
-    interrupted: boolean,
-    live?: Recording['liveReturns'],
-  ) {
-    for (const [id, item] of this.cards) item.update(request, interrupted, view, known.has(id));
-    const pulse = live && performance.now() - live.receivedAt < returnDuration;
+  get hasRunningTimes() {
+    return this.timers.size > 0;
+  }
+
+  updateTime(now: number) {
+    for (const item of this.timers) item.updateTime(now);
+  }
+
+  clearReturns() {
+    for (const [group, animation] of this.returns) {
+      animation.cancel?.();
+      group.querySelector('.cg-return')?.remove();
+    }
+    this.returns.clear();
+  }
+
+  update(view: DiagramView, context: SceneUpdate) {
+    const { live, request } = context;
+    const now = Date.now();
+    const previous =
+      this.previousRequestId === request?.requestId ? this.previousStates : undefined;
+    const next = view.observed.nodeStates;
+    for (const [id, item] of this.cards) {
+      if (id !== httpEntryId && previous && sameActivity(previous.get(id), next.get(id))) continue;
+      if (item.update(view, context, now)) this.timers.add(item);
+      else this.timers.delete(item);
+    }
+    this.previousStates = next;
+    this.previousRequestId = request?.requestId;
+    const pulse =
+      live &&
+      request &&
+      (!live.requestIds || live.requestIds.has(request.requestId)) &&
+      performance.now() - live.receivedAt < returnDuration;
     for (const [key, group] of this.links) {
       const activity =
         group.dataset.from === httpEntryId
@@ -354,13 +450,14 @@ export class MethodScene {
       if (group.dataset.state !== state) {
         group.dataset.state = state;
         group.dataset.playbackState = edgeStates[state];
+        group.setAttribute('aria-description', statuses[state]);
       }
       if (
         pulse &&
         activity?.lastSuccessSeq !== undefined &&
         live.sequences.has(activity.lastSuccessSeq)
       )
-        flash(group, activity.lastSuccessSeq);
+        flash(group, activity.lastSuccessSeq, this.returns);
     }
   }
 }

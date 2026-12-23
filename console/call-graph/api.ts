@@ -1,5 +1,14 @@
 import { fetchObservability } from '../observability.js';
-import type { AgentEvent, MethodGraph, ProjectCatalog, RouteCatalog } from './types.js';
+import type {
+  ActiveSession,
+  AgentEvent,
+  ListenOptions,
+  MethodGraph,
+  ProjectCatalog,
+  RouteCatalog,
+  RouteTarget,
+  ServiceTarget,
+} from './types.js';
 
 const prefix = '/api/call-graph';
 
@@ -69,9 +78,10 @@ export async function consumeEvents(
         try {
           event = JSON.parse(line) as AgentEvent;
         } catch {
-          throw new Error('探针事件内容不完整，可重连后继续读取。');
+          throw new Error('监听事件内容不完整，可重连后继续读取。');
         }
-        if (!Number.isSafeInteger(event.seq) || event.seq <= 0) throw new Error('探针事件序号无效');
+        if (!Number.isSafeInteger(event?.seq) || event.seq <= 0)
+          throw new Error('监听事件序号无效');
         onEvent(event, live);
       }
       if (chunk.done) break;
@@ -85,12 +95,20 @@ export async function consumeEvents(
 
 export const ApiCallGraph = {
   projects: (signal: AbortSignal) => request<ProjectCatalog>('/projects', { signal }),
-  scan: (project: string, signal: AbortSignal) => post<RouteCatalog>('/scan', { project }, signal),
-  graph: (project: string, routeId: string, signal: AbortSignal) =>
-    post<MethodGraph>('/graph', { project, routeId }, signal),
-  start: (project: string) => post<{ sessionId: string }>('/start', { project }),
+  scan: (target: ServiceTarget, signal: AbortSignal) => post<RouteCatalog>('/scan', target, signal),
+  graph: (target: RouteTarget, signal: AbortSignal) => post<MethodGraph>('/graph', target, signal),
+  start: (options: ListenOptions) =>
+    post<
+      Pick<
+        ActiveSession,
+        'sessionId' | 'mode' | 'expiresAt' | 'captureLevel' | 'sampleRate' | 'maxRequestsPerSecond'
+      >
+    >('/start', options),
   stop: (sessionId: string) => post<{ ok: true }>('/stop', { sessionId }),
-  async events(sessionId: string, after: number, signal: AbortSignal, onEvent: EventListener) {
+  async events(
+    { sessionId, after, signal }: { sessionId: string; after: number; signal: AbortSignal },
+    onEvent: EventListener,
+  ) {
     const query = new URLSearchParams({ sessionId, after: String(after) });
     const response = await fetchObservability(prefix + '/events?' + query, {
       signal,
@@ -102,11 +120,11 @@ export const ApiCallGraph = {
       throw new CallGraphHttpError(
         status,
         status === 410
-          ? '较早的探针事件已过期，请停止探针并重新启动采集。'
-          : body?.message || '无法读取探针事件，HTTP ' + response.status,
+          ? '较早的监听事件已过期，请停止监听并重新开启。'
+          : body?.message || '无法读取监听事件，HTTP ' + response.status,
       );
     }
-    if (!response.body) throw new Error('浏览器未取得探针事件流。');
+    if (!response.body) throw new Error('浏览器未取得监听事件流。');
     await consumeEvents(response.body, signal, onEvent);
   },
 };

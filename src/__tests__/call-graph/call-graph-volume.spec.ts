@@ -1,177 +1,106 @@
-import express from 'express';
-import { once } from 'node:events';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { createServer, get, type IncomingMessage } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
-import { createInterface } from 'node:readline';
-import { afterEach, expect, it, vi } from 'vitest';
-import { DEFAULT_PROBE_LIMITS } from '../../constants/probe-limits.constants';
-import { ProbeProcessService } from '../../call-graph/probe-process.service';
-import type { ProbeEvent } from '../../call-graph/probe-session';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ProbeSession } from '../../call-graph/probe-session';
+import { CALL_GRAPH_LIMITS } from '../../constants/probe-limits.constants';
+import { StreamRecorder } from './fixture';
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => vi.useRealTimers());
 
-const iterations = 16_000;
-const file = 'src/index.ts';
-const source = `
-  import { createServer } from 'node:http';
-  function step(n: number) { return n + 1; }
-  function tail(n: number) { return n * 2; }
-  function burst() {
-    let n = 0;
-    for (let i = 0; i < ${iterations}; i++) n = step(n);
-    return tail(n);
-  }
-  function label(id: string) { return 'item-' + id; }
-  function readItem(id: string) { return label(id); }
-  createServer((req, res) => {
-    res.end(req.url === '/burst' ? String(burst()) : readItem(req.url.slice('/items/'.length)));
-  }).listen(0, '127.0.0.1');
-`;
-
-function route(pathname: string, handler: string) {
-  const offset = source.indexOf('function ' + handler + '(');
-  return {
-    id: 'GET ' + pathname,
-    method: 'GET',
-    path: pathname,
-    roots: [file + ':' + offset],
-  };
-}
-
-interface Frame extends ProbeEvent {
-  seq: number;
-  callId?: string;
-  requestId?: string;
-  node?: { name: string };
-}
-
-async function readBothRequests(
-  stream: IncomingMessage,
-  onListening: (port: number) => void,
-  stop: () => Promise<unknown>,
-) {
-  const frames: Frame[] = [];
-  let ended = 0;
-  for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
-    if (!line) continue;
-    const frame: Frame = JSON.parse(line);
-    frames.push(frame);
-    if (frame.type === 'status' && frame.state === 'listening') onListening(Number(frame.port));
-    if (frame.type === 'end' && ++ended === 2) await stop();
-  }
-  if (ended === 2) return frames;
-  throw new Error('NDJSON 连接在请求结束事件到达前断开');
-}
-
-it('同一项目探针通过 HTTP 实时完整记录高频同步调用、尾部方法和第二个参数化接口', async () => {
-  const project = await realpath(await mkdtemp(path.join(os.tmpdir(), 'call-graph-volume-')));
-  const probes = new ProbeProcessService();
-  const owner = 'volume';
-  vi.stubEnv(
-    'CallGraphProjects',
-    JSON.stringify([{ id: 'volume', directory: project, entry: file }]),
-  );
-  const burst = route('/burst', 'burst');
-  const item = route('/items/:id', 'readItem');
-  const app = express();
-  const server = createServer(app);
-  const abort = new AbortController();
-  const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(35_000)]);
-  try {
-    await mkdir(path.join(project, 'src'));
-    await Promise.all([
-      writeFile(path.join(project, file), source),
-      writeFile(path.join(project, 'package.json'), '{"type":"module"}'),
-    ]);
-    const target = {
-      project,
-      projectId: 'volume',
-      framework: 'koa' as const,
-      entry: file,
-      routes: [burst, item],
-      computations: () => undefined,
-    };
-    const { sessionId } = probes.start(owner, target, {
-      ...DEFAULT_PROBE_LIMITS,
-      maxCallsPerRequest: 0,
-    });
-    app.get('/events', (_req, res) => probes.owned(owner, sessionId).stream(0, res));
-    const bound = once(server, 'listening');
-    server.listen(0, '127.0.0.1');
-    await bound;
-    const eventsUrl = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/events';
-    const stream = await new Promise<IncomingMessage>((resolve, reject) => {
-      get(eventsUrl, { signal }, resolve).once('error', reject);
-    });
-    expect(stream.statusCode).toBe(200);
-    expect(stream.headers['content-type']).toContain('application/x-ndjson');
-
-    let onListening!: (port: number) => void;
-    const listening = new Promise<number>((resolve) => {
-      onListening = resolve;
-    });
-    const [frames, responses] = await Promise.all([
-      readBothRequests(stream, onListening, () => probes.stop(owner, sessionId)),
-      listening.then(async (port) => {
-        const origin = 'http://127.0.0.1:' + port;
-        const first = await fetch(origin + '/burst', { signal });
-        const result = await first.text();
-        const second = await fetch(origin + '/items/42', { signal });
-        return [result, await second.text()];
+describe('实时调用图事件流', () => {
+  it('实时订阅发送空行与心跳，关闭连接后释放定时器', () => {
+    vi.useFakeTimers();
+    const session = new ProbeSession('owner', 'local');
+    session.publish({ type: 'status', state: 'listening' });
+    const client = StreamRecorder.subscribe(session);
+    expect(client.emptyLines).toBe(1);
+    expect(client.set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Accel-Buffering': 'no',
       }),
-    ]);
-    expect(responses).toEqual([String(iterations * 2), 'item-42']);
-    expect(frames.every((frame, index) => frame.seq === index + 1)).toBe(true);
-    const requests = frames.filter((frame) => frame.type === 'request');
-    expect(requests.map((frame) => frame.routeId)).toEqual([burst.id, item.id]);
-    expect(requests.map((frame) => frame.path)).toEqual(['/burst', '/items/42']);
-    expect(new Set(requests.map((frame) => frame.requestId)).size).toBe(2);
-    const traces = requests.map((request) =>
-      frames.filter((frame) => frame.requestId === request.requestId),
     );
-    for (const trace of traces) {
-      const enters = trace.filter((frame) => frame.type === 'enter');
-      const leaves = trace.filter((frame) => frame.type === 'leave');
-      expect(trace.at(-1)).toMatchObject({ type: 'end', status: 200, dropped: 0 });
-      const starts = new Map(enters.map((frame) => [frame.callId, frame.seq]));
-      expect(starts.size).toBe(enters.length);
-      expect(leaves).toHaveLength(starts.size);
-      expect(new Set(leaves.map((frame) => frame.callId)).size).toBe(starts.size);
-      expect(
-        leaves.every((frame) => frame.state === 'ok' && starts.get(frame.callId)! < frame.seq),
-      ).toBe(true);
+    vi.advanceTimersByTime(CALL_GRAPH_LIMITS.heartbeatMs);
+    expect(client.emptyLines).toBe(2);
+    client.end();
+    expect(vi.getTimerCount()).toBe(0);
+    session.finish('stopped', '已结束');
+    const replay = StreamRecorder.subscribe(session, 1);
+    expect(replay.emptyLines).toBe(0);
+    expect(replay.writableEnded).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('回放窗口淘汰旧游标，已断开的订阅释放连接名额', () => {
+    const session = new ProbeSession('session', 'local');
+    for (let i = 0; i < 12002; i++) session.publish({ type: 'enter' });
+    expect(() => StreamRecorder.subscribe(session, 0)).toThrow('历史事件已过期');
+    expect(() => StreamRecorder.subscribe(session, 13000)).toThrow('游标无效');
+    const readers = Array.from({ length: 4 }, () => StreamRecorder.subscribe(session, 12001));
+    try {
+      expect(() => StreamRecorder.subscribe(session, 12001)).toThrow('连接数达到上限');
+      readers[0].end();
+      const latest = StreamRecorder.subscribe(session, 12001);
+      session.finish('stopped', '已停止');
+      expect(latest.events.map((e) => e.seq)).toEqual([12002, 12003]);
+      expect(latest.writableEnded).toBe(true);
+    } finally {
+      session.finish('stopped', '已停止');
     }
-    const repeated = traces[0].filter((frame) => frame.type === 'enter');
-    expect(repeated).toHaveLength(iterations + 2);
-    expect(repeated[0]).toMatchObject({ node: { name: 'burst' }, parentId: null });
-    expect(
-      repeated
-        .slice(1, -1)
-        .every((frame) => frame.node?.name === 'step' && frame.parentId === repeated[0].callId),
-    ).toBe(true);
-    const last = repeated.at(-1)!;
-    expect(last).toMatchObject({
-      node: { name: 'tail' },
-      parentId: repeated[0].callId,
-      args: [{ name: 'n', value: iterations }],
+  });
+
+  it('按 UTF-8 字节数淘汰大事件，最早可用游标仍能回放且不重复事件', () => {
+    const session = new ProbeSession('owner', 'local');
+    const sample = '文'.repeat(Math.floor(CALL_GRAPH_LIMITS.replayBytes / 6));
+    session.publish({ type: 'enter', callId: 'one', sample });
+    session.publish({ type: 'enter', callId: 'two', sample });
+    expect(session.replayBytes).toBeLessThan(CALL_GRAPH_LIMITS.replayBytes);
+    expect(() => StreamRecorder.subscribe(session, 0)).toThrow('历史事件已过期');
+    const available = StreamRecorder.subscribe(session, 1);
+    expect(available.events.map((e) => e.seq)).toEqual([2]);
+    session.finish('stopped', '已结束');
+    expect(available.events.map((e) => e.seq)).toEqual([2, 3]);
+    session.dispose();
+    expect(session.replayBytes).toBe(0);
+  });
+
+  it('释放长期积压的连接，其他订阅继续接收，回放清理后结束残余连接', () => {
+    const session = new ProbeSession('session', 'local');
+    const stalled = StreamRecorder.subscribe(session);
+    const current = StreamRecorder.subscribe(session);
+    vi.spyOn(stalled, 'write').mockReturnValue(false);
+    vi.spyOn(current, 'write').mockReturnValue(true);
+    const payload = 'a'.repeat(1024 * 1024);
+    for (let index = 0; index < 18; index++) session.publish({ type: 'enter', payload });
+    expect(stalled.destroyed).toBe(true);
+    expect(stalled.listenerCount('drain')).toBe(0);
+    expect(current.destroyed).toBe(false);
+    expect(current.write).toHaveBeenCalledTimes(18);
+    vi.mocked(current.write).mockReturnValue(false);
+    session.publish({ type: 'enter' });
+    session.finish('stopped', '已停止');
+    session.dispose();
+    expect(current.destroyed).toBe(true);
+    expect(current.listenerCount('drain')).toBe(0);
+  });
+
+  it('在线订阅背压跨过回放窗口时仍可依序读完，包括最终停止状态', () => {
+    const session = new ProbeSession('session', 'local');
+    const client = StreamRecorder.subscribe(session);
+    const write = client.write.bind(client);
+    vi.spyOn(client, 'write').mockImplementationOnce((line: string) => {
+      write(line);
+      return false;
     });
-    expect(
-      traces[0].find((frame) => frame.type === 'leave' && frame.callId === last.callId),
-    ).toMatchObject({ result: iterations * 2, durationMs: expect.any(Number) });
-    const distinct = traces[1].filter((frame) => frame.type === 'enter');
-    expect(distinct.map((frame) => frame.node?.name)).toEqual(['readItem', 'label']);
-    expect(distinct[1]).toMatchObject({
-      parentId: distinct[0].callId,
-      args: [{ name: 'id', value: '42' }],
-    });
-  } finally {
-    abort.abort();
-    server.closeAllConnections();
-    if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
-    await probes.onModuleDestroy();
-    await rm(project, { recursive: true, force: true });
-  }
-}, 45_000);
+    for (let i = 1; i <= 16002; i++) session.publish({ type: 'enter', callId: String(i) });
+    session.finish('stopped', '已停止');
+    expect(client.events.map((e) => e.seq)).toEqual([1]);
+    expect(client.writableEnded).toBe(false);
+    expect(() => StreamRecorder.subscribe(session, 1)).toThrow('历史事件已过期');
+    client.emit('drain');
+    expect(client.events.length).toBe(16003);
+    expect(client.events.every((e, index) => e.seq === index + 1)).toBe(true);
+    expect(client.events.at(-2)).toMatchObject({ type: 'enter', callId: '16002' });
+    expect(client.events.at(-1)).toMatchObject({ type: 'status', state: 'stopped' });
+    expect(client.writableEnded).toBe(true);
+  });
+});

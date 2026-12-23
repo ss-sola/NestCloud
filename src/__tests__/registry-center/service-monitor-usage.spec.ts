@@ -16,7 +16,7 @@ const base: ProcessMetricsSnapshot = {
   diskUsedBytes: 40,
   diskTotalBytes: 100,
 };
-const target = { id: '1', name: 'worker', host: '127.0.0.1', port: 3200, scheme: 'http:' } as const;
+const target = { id: '1', name: 'worker', host: '127.0.0.1', port: 3200 } as const;
 
 function sample(
   at: number,
@@ -51,7 +51,7 @@ describe('服务资源持续高占用', () => {
     expect(ServiceMonitorUsageUtil.sustainedResources(latest, 60_001)).toEqual([]);
   });
 
-  it('CPU 和磁盘交替升高、采样间断、采集失败或进程重启都不能累计旧时长', () => {
+  it('CPU 和磁盘交替升高、采样间断、数据过期或进程重启都不能累计旧时长', () => {
     let latest = sample(0, { cpuPercent: 100 });
     for (let at = 10_000; at <= 60_000; at += 10_000) {
       latest = sample(at, at % 20_000 ? { diskUsedBytes: 90 } : { cpuPercent: 100 }, latest);
@@ -61,7 +61,7 @@ describe('服务资源持续高占用', () => {
     expect(sample(70_000, { cpuPercent: 100, uptimeSeconds: 10 }, latest).highUsageSince?.cpu).toBe(
       70_000,
     );
-    latest.row.status = 'failed';
+    latest.row.status = 'stale';
     expect(sample(70_000, { cpuPercent: 100 }, latest).highUsageSince?.cpu).toBe(70_000);
   });
 });

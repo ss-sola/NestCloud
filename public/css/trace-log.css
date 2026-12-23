@@ -133,6 +133,7 @@
   gap: 12px 16px;
 }
 .nctl-filters > label,
+.nctl-filters .nctl-source,
 .nctl-period {
   display: grid;
   flex: 1 1 130px;
@@ -142,6 +143,131 @@
   color: #455b74;
   font-size: 13px;
   font-weight: 500;
+}
+
+/* 日志来源与查询条件等高。弹层按可用空间定位，避开筛选区和表格的滚动裁剪。 */
+.nctl-filters .nctl-source {
+  flex-basis: 168px;
+}
+.nctl-source-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.nctl-source-field .form-control {
+  padding-inline: 12px 34px;
+  text-overflow: ellipsis;
+}
+.nctl-source-field:has(.nctl-source-clear:not([hidden])) .form-control {
+  padding-inline-end: 60px;
+}
+.nctl-source-field:focus-within .form-control,
+.nctl-source-field .form-control[aria-expanded='true'] {
+  border-color: #6699ed;
+  box-shadow: 0 0 0 3px rgb(29 95 196 / 13%);
+}
+.nctl-source-field button {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--nc-muted);
+}
+.nctl-source-field button:hover {
+  color: var(--nc-accent);
+  background: var(--nc-soft);
+}
+.nctl-source-toggle {
+  right: 4px;
+}
+.nctl-source-clear {
+  right: 31px;
+}
+.nctl-source-clear .nc-icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+}
+.nctl-source-toggle .nc-icon {
+  transition: transform 140ms ease;
+}
+.nctl-source-toggle[aria-expanded='true'] .nc-icon {
+  color: var(--nc-accent);
+  transform: rotate(180deg);
+}
+.nctl-source-popup {
+  position: fixed;
+  z-index: 1050;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--nc-rule);
+  border-radius: 10px;
+  background: var(--nc-surface);
+  box-shadow:
+    0 8px 24px rgb(20 38 62 / 12%),
+    0 2px 6px rgb(20 38 62 / 5%);
+  color: var(--nc-text);
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 400;
+}
+.nctl-source-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 8px 34px 8px 12px;
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.nctl-source-option:hover,
+.nctl-source-option[data-current] {
+  background: var(--nc-subtle);
+  color: var(--nc-ink);
+}
+.nctl-source-option[aria-selected='true'] {
+  background: var(--nc-soft);
+  color: var(--nc-accent-hover);
+  font-weight: 600;
+}
+.nctl-source-option[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  width: 7px;
+  height: 12px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.nctl-source-option[data-current] {
+  outline: 2px solid #82adeb;
+  outline-offset: -2px;
+}
+.nctl-source-popup p {
+  font-size: 13px;
+  color: var(--nc-muted);
+  margin: 0;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .nctl-source-option {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nctl-source-toggle .nc-icon {
+    transition: none;
+  }
 }
 .nctl-filters .nctl-search {
   flex: 2 1 210px;
@@ -508,7 +634,7 @@
 .nctl-ranking > tbody > .nctl-clickable > td:nth-child(n + 4) {
   font-size: 14px;
 }
-@media (max-width: 1220px) {
+@media (max-width: 1260px) {
   .nctl-filters {
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(214px, 1.3fr) minmax(148px, 0.9fr);
@@ -524,7 +650,7 @@
     justify-content: flex-end;
   }
 }
-@media (min-width: 851px) and (max-width: 1220px) {
+@media (min-width: 851px) and (max-width: 1260px) {
   .nctl-filters:has([data-status-field][hidden]):has([data-threshold-field][hidden]) .nctl-period {
     grid-column: span 2;
   }
@@ -611,5 +737,11 @@
   }
   .nctl-top .nctl-actions:not(.nctl-detail-actions) {
     justify-content: flex-end;
+  }
+}
+
+@media (max-width: 480px) {
+  .nctl-filters {
+    grid-template-columns: minmax(0, 1fr) 112px;
   }
 }

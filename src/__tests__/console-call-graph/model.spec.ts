@@ -143,7 +143,7 @@ it('HTTP 返回后继续展示队列、Worker 重试与下游，按真实调用�
   expect(sameTopology(view.topology, result.topology)).toBe(true);
 });
 
-it('仅有探针补充的方法按需展开，匿名回调透明，纯静态图为空时仍可查看 HTTP 入口和真实调用', () => {
+it('运行时新增方法默认展开，关闭后沿最近可见父级连接，静态图为空时仍展示真实调用', () => {
   const recording = applyEvents(emptyRecording(), [
     request,
     enter(2, root, null),
@@ -155,13 +155,15 @@ it('仅有探针补充的方法按需展开，匿名回调透明，纯静态图�
   const model = new MethodModel(graph);
   const before = model.project(current);
   expect(before.extras).toBe(1);
-  expect(before.visible.has('dynamic')).toBe(false);
-  expect(before.observed.observedEdges.has(edgeKey({ from: 'root', to: 'leaf' }))).toBe(true);
-  model.showExtras = true;
+  expect(before.visible.has('dynamic')).toBe(true);
+  expect(before.visible.has('hidden')).toBe(false);
+  expect(before.observed.observedEdges.has(edgeKey({ from: 'root', to: 'dynamic' }))).toBe(true);
+  expect(before.observed.observedEdges.has(edgeKey({ from: 'dynamic', to: 'leaf' }))).toBe(true);
+  model.showExtras = false;
   const after = model.project(current);
-  expect(after.visible.has('dynamic')).toBe(true);
+  expect(after.visible.has('dynamic')).toBe(false);
   expect(after.visible.has('hidden')).toBe(false);
-  expect(after.observed.observedEdges.has(edgeKey({ from: 'dynamic', to: 'leaf' }))).toBe(true);
+  expect(after.observed.observedEdges.has(edgeKey({ from: 'root', to: 'leaf' }))).toBe(true);
   const empty = new MethodModel({ nodes: [], edges: [], roots: [], warnings: [] });
   const httpOnly = layoutView(empty.project(), new Set());
   expect([...httpOnly.layout.positions.keys()]).toEqual([httpEntryId]);

@@ -2,7 +2,11 @@ import type { MethodGraph, MethodNode } from './types.js';
 
 // Source method IDs always end in a numeric offset.
 export const httpEntryId = 'http:entry';
-type Topology = Pick<MethodGraph, 'nodes' | 'edges' | 'roots'>;
+export type Topology = Pick<MethodGraph, 'nodes' | 'edges' | 'roots'> & {
+  entryService?: string;
+  /** 动态方法缺失父事件时只能独立展示，不能推断为 HTTP 的直接调用。 */
+  runtimeIds?: ReadonlySet<string>;
+};
 
 function reachable(
   starts: Iterable<string>,
@@ -73,9 +77,19 @@ export function buildCallBranches(
   }
   const roots = new Set(graph.roots.filter((id) => ids.has(id)));
   for (const id of observedRootIds) if (ids.has(id)) roots.add(id);
+  const anchors = [entry.id];
+  const connectedRoots = graph.runtimeIds?.size ? new Set(roots) : undefined;
   attachDetachedComponents(ids, roots, children);
+  if (connectedRoots && graph.runtimeIds) {
+    for (const id of roots) {
+      if (!connectedRoots.has(id) && graph.runtimeIds.has(id)) {
+        roots.delete(id);
+        anchors.push(id);
+      }
+    }
+  }
   children.set(entry.id, roots);
-  const visible = reachable([entry.id], children, { stop: collapsedIds });
+  const visible = reachable(anchors, children, { stop: collapsedIds });
   const nodes = [entry, ...graph.nodes.filter((node) => visible.has(node.id))];
   const edges: MethodGraph['edges'] = [];
   const childCounts = new Map<string, number>();
@@ -86,7 +100,7 @@ export function buildCallBranches(
       for (const to of next) edges.push({ from: id, to });
     }
   }
-  return { nodes, edges, roots: [entry.id], childCounts, hiddenCount: ids.size + 1 - nodes.length };
+  return { nodes, edges, roots: anchors, childCounts, hiddenCount: ids.size + 1 - nodes.length };
 }
 
 /** Find one route to a search result that opens the fewest folded callers. */

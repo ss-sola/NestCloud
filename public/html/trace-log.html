@@ -38,22 +38,56 @@
     <p class="nctl-info" data-file-info hidden></p>
     <p class="nctl-info" data-import-status role="status" hidden></p>
     <form class="nctl-box nctl-filters" data-filters aria-label="日志筛选">
-      <label class="nctl-source"
-        >日志来源
-        <input
-          type="search"
-          class="form-control form-control-sm"
-          data-jobs
-          list="nctl-jobs"
-          aria-label="日志来源"
-          placeholder="全部来源"
-          title="选择或输入完整来源，清空查询全部"
-          maxlength="2048"
-          autocomplete="off"
-          spellcheck="false"
-        />
-      </label>
-      <datalist id="nctl-jobs" data-job-options></datalist>
+      <div class="nctl-source" data-job-picker>
+        <label for="nctl-source-input">日志来源</label>
+        <div class="nctl-source-field">
+          <input
+            id="nctl-source-input"
+            type="text"
+            role="combobox"
+            aria-expanded="false"
+            aria-controls="nctl-jobs"
+            aria-autocomplete="list"
+            class="form-control form-control-sm"
+            data-jobs
+            placeholder="全部来源"
+            title="选择或输入完整来源，清空查询全部"
+            maxlength="2048"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button
+            type="button"
+            class="nctl-source-clear"
+            data-job-clear
+            aria-label="清空日志来源"
+            title="清空日志来源"
+            hidden
+          >
+            <svg class="nc-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="nctl-source-toggle"
+            data-job-toggle
+            aria-label="展开日志来源"
+            aria-controls="nctl-jobs"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            tabindex="-1"
+          >
+            <svg class="nc-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 9 7 7 7-7" />
+            </svg>
+          </button>
+        </div>
+        <div class="nctl-source-popup" data-job-popup hidden>
+          <div role="listbox" id="nctl-jobs" aria-label="可用日志来源" data-job-options></div>
+          <p data-job-note role="status" hidden></p>
+        </div>
+      </div>
       <label class="nctl-search">
         <span data-input-label>服务名或 traceId</span>
         <input

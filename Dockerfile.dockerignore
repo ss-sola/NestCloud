@@ -15,8 +15,6 @@
 !NestCloud/public/css/**
 !NestCloud/public/html/**
 !NestCloud/public/index.html
-!NestCloud/runtime/call-graph/**
-NestCloud/runtime/call-graph/*.test.mjs
 **/node_modules
 **/.env
 **/.env.*

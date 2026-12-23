@@ -6,7 +6,6 @@
         <span data-project-name></span>
         <span data-route-method class="cg-verb"></span>
         <code data-route-path></code>
-        <span data-route-file></span>
       </div>
     </div>
     <div class="cg-actions">
@@ -19,7 +18,6 @@
       >
         切换接口
       </button>
-      <button type="button" class="btn btn-sm btn-primary" data-probe disabled>启动探针</button>
       <button
         type="button"
         class="btn btn-sm btn-outline-secondary"
@@ -30,12 +28,98 @@
       </button>
     </div>
   </header>
-  <div data-project-loading class="cg-notice" role="status">正在加载项目…</div>
   <div data-error class="alert alert-danger mb-0" role="alert" hidden></div>
-  <button type="button" class="btn btn-sm btn-outline-primary align-self-start" data-retry hidden>
-    重新加载项目
-  </button>
-  <div data-probe-status class="cg-session" role="status" hidden></div>
+  <form data-listen class="cg-listen" hidden>
+    <div class="btn-group btn-group-sm" role="group" aria-label="监听方式">
+      <input
+        class="btn-check"
+        type="radio"
+        id="cg-mode-next"
+        name="cg-mode"
+        value="next"
+        data-next
+        checked
+      />
+      <label class="btn btn-outline-primary" for="cg-mode-next">捕获下一次</label>
+      <input
+        class="btn-check"
+        type="radio"
+        id="cg-mode-continuous"
+        name="cg-mode"
+        value="continuous"
+        data-continuous
+      />
+      <label class="btn btn-outline-primary" for="cg-mode-continuous">连续监听</label>
+    </div>
+    <div class="btn-group btn-group-sm cg-level" role="group" aria-label="采集内容">
+      <input
+        class="btn-check"
+        type="radio"
+        name="cg-level"
+        id="cg-timing"
+        data-level="timing"
+        checked
+      />
+      <label class="btn btn-outline-primary" for="cg-timing">仅关系和耗时</label>
+      <input class="btn-check" type="radio" name="cg-level" id="cg-inputs" data-level="inputs" />
+      <label class="btn btn-outline-primary" for="cg-inputs">含入参</label>
+      <input class="btn-check" type="radio" name="cg-level" id="cg-full" data-level="full" />
+      <label class="btn btn-outline-primary" for="cg-full">含入参和出参</label>
+    </div>
+    <input
+      class="form-control form-control-sm"
+      data-trace-input
+      aria-label="监听 traceId"
+      placeholder="traceId（可选）"
+      maxlength="256"
+      autocomplete="off"
+    />
+    <input
+      class="form-control form-control-sm"
+      data-user-input
+      aria-label="监听用户 ID"
+      placeholder="用户 ID（可选）"
+      maxlength="256"
+      autocomplete="off"
+    />
+    <button type="submit" class="btn btn-sm btn-primary" data-probe disabled>开启监听</button>
+    <span data-probe-status class="cg-session" role="status"></span>
+    <div class="cg-sampling" data-sampling hidden>
+      <label
+        >采样比例
+        <input
+          class="form-control form-control-sm"
+          type="number"
+          data-rate
+          min="1"
+          max="100"
+          step="1"
+          value="100"
+          required
+          disabled
+        />
+        %
+      </label>
+      <label
+        >每实例每秒最多
+        <input
+          class="form-control form-control-sm"
+          type="number"
+          data-limit
+          min="1"
+          max="10000"
+          step="1"
+          placeholder="不限"
+          disabled
+        />
+        次
+      </label>
+      <span>仅对符合条件的入口请求采样，下游调用随请求一起记录。</span>
+    </div>
+    <span class="cg-level-note" data-level-note hidden
+      >采集参数会增加开销，敏感字段会隐藏。大参数接口建议使用「捕获下一次」。</span
+    >
+  </form>
   <div data-probe-errors class="alert alert-warning mb-0" role="alert" hidden>
     <span data-probe-message></span>
     <button type="button" class="btn btn-sm btn-outline-secondary ms-2" data-reconnect hidden>
@@ -49,36 +133,33 @@
   <div data-chooser-container class="cg-catalog-container">
     <section data-chooser class="cg-chooser">
       <div class="cg-picker-title" data-picker-title hidden>
-        <h2 class="h6 mb-0">选择接口</h2>
+        <h2 class="h6 mb-0">切换接口</h2>
         <button type="button" data-close-picker class="btn btn-sm btn-outline-secondary">
           关闭
         </button>
       </div>
-      <form data-scan class="cg-scan">
-        <label for="cg-project">项目</label>
-        <select
-          id="cg-project"
-          data-project
-          class="form-select form-select-sm"
-          required
-          disabled
-        ></select>
-        <button type="submit" data-scan-button class="btn btn-primary btn-sm" disabled>
-          <svg aria-hidden="true" class="nc-icon"><use href="#nc-graph"></use></svg
-          ><span data-scan-label>扫描接口</span>
+      <div class="cg-scan">
+        <label for="cg-project">在线服务</label>
+        <select id="cg-project" data-project class="form-select form-select-sm" disabled></select>
+        <label for="cg-instance">实例</label>
+        <select id="cg-instance" data-instance class="form-select form-select-sm" disabled></select>
+        <button type="button" data-refresh class="btn btn-outline-secondary btn-sm">
+          <svg aria-hidden="true" class="nc-icon"><use href="#nc-refresh"></use></svg>刷新
         </button>
-      </form>
-      <p data-project-hint class="text-secondary small mb-0" hidden></p>
+      </div>
+      <p data-project-loading class="cg-notice" role="status">正在加载在线服务…</p>
+      <p data-project-hint class="cg-notice" hidden></p>
+      <p data-scan-error role="alert" class="text-danger" hidden></p>
       <div data-catalog hidden class="cg-catalog">
         <div class="cg-catalog-header">
-          <h2 class="h6 mb-0">项目接口</h2>
+          <h2 class="h6 mb-0">服务接口</h2>
           <span class="small text-secondary" data-count aria-live="polite"></span>
           <input
             type="search"
             data-search
             aria-label="搜索接口"
             class="form-control form-control-sm"
-            placeholder="搜索方法、路径或源码位置"
+            placeholder="搜索请求方法、接口路径或源码位置"
           />
         </div>
         <div data-list class="cg-list" aria-label="接口列表"></div>
@@ -88,12 +169,70 @@
       </div>
     </section>
   </div>
-  <div data-requests class="cg-requests" hidden>
-    <label for="cg-request">请求记录</label>
-    <select class="form-select form-select-sm" data-request id="cg-request"></select>
-    <span data-request-info></span>
+  <div class="cg-workspace" data-workspace hidden>
+    <aside class="cg-requests" data-requests aria-label="实时请求">
+      <div class="cg-request-head">
+        <button
+          type="button"
+          class="cg-panel-toggle"
+          data-list-toggle
+          aria-controls="cg-request-body"
+          aria-label="收起请求列表"
+          aria-expanded="true"
+        >
+          <svg aria-hidden="true" class="nc-icon"><use href="#nc-panel"></use></svg
+          ><span>请求列表</span>
+        </button>
+        <span class="cg-record-count" data-request-count></span>
+      </div>
+      <div class="cg-request-body" id="cg-request-body" data-request-body>
+        <div class="cg-request-filters">
+          <input
+            data-request-query
+            class="form-control form-control-sm"
+            type="search"
+            aria-label="搜索已采集请求"
+            placeholder="搜索 traceId、用户或实例"
+          />
+          <label class="form-check form-switch m-0">
+            <input type="checkbox" role="switch" class="form-check-input" data-failed />仅失败
+          </label>
+          <label class="cg-minimum"
+            >最短耗时<input
+              type="number"
+              class="form-control form-control-sm"
+              aria-label="最短请求耗时（毫秒）"
+              data-minimum
+              min="0"
+              step="any"
+              inputmode="decimal"
+              placeholder="不限"
+            />ms</label
+          >
+        </div>
+        <div class="cg-request-results" data-request-list aria-label="请求记录"></div>
+        <p data-request-limit class="cg-limit" hidden></p>
+      </div>
+    </aside>
+    <section class="cg-flow" aria-label="当前请求">
+      <div class="cg-current">
+        <div class="cg-current-info">
+          <span data-request-info></span>
+          <small data-request-meta hidden></small>
+        </div>
+        <button class="btn btn-sm btn-outline-primary" type="button" data-arrivals hidden></button>
+        <label class="form-check form-switch m-0" data-follow-label hidden
+          ><input
+            class="form-check-input"
+            type="checkbox"
+            role="switch"
+            data-follow
+          />跟随最新</label
+        >
+      </div>
+      <p data-analysis role="status" class="cg-notice" hidden>正在加载调用关系…</p>
+      <div data-graph class="cg-graph" hidden></div>
+    </section>
   </div>
-  <p data-analysis role="status" class="cg-notice" hidden>正在解析方法调用关系…</p>
-  <div data-graph class="cg-graph" hidden></div>
-  <dialog data-picker class="cg-picker" aria-label="选择项目和接口"></dialog>
+  <dialog data-picker class="cg-picker" aria-label="选择服务和接口"></dialog>
 </section>

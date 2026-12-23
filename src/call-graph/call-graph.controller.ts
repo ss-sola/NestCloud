@@ -2,23 +2,20 @@ import { getConfig, ProjectException, ResponseUtil } from '@nest-cloud/sdk';
 import { Body, Controller, Get, Post, Query, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { ConfigServiceKeys } from '../config-keys';
-import { DEFAULT_PROBE_LIMITS } from '../constants/probe-limits.constants';
 import type { ControlPlaneSessionRequest } from '../guards/control-plane-auth.guard';
-import { probeAccessEnabled } from '../guards/observability.guard';
 import { EventQuery, ProjectForm, RouteForm, SessionForm, StartForm } from './forms';
-import { ProbeProcessService } from './probe-process.service';
-import { ProjectAnalysisService } from './project-analysis.service';
-import { CallGraphProjectConfig } from './project-config';
+import { LiveHubService } from './live-hub.service';
+import { LiveSessionService } from './live-session.service';
 
 @Controller('call-graph')
 export class CallGraphController {
   constructor(
-    private readonly analysis: ProjectAnalysisService,
-    private readonly probes: ProbeProcessService,
+    private readonly hub: LiveHubService,
+    private readonly sessions: LiveSessionService,
   ) {}
 
   private owner(req: ControlPlaneSessionRequest) {
-    const owner = req.session.observabilityOwner;
+    const owner = req.session?.observabilityOwner;
     if (!owner) throw new ProjectException('请先验证控制台会话', 403);
     return owner;
   }
@@ -26,51 +23,37 @@ export class CallGraphController {
   @Get('projects')
   projects(@Req() req: ControlPlaneSessionRequest) {
     const enabled = getConfig(ConfigServiceKeys.CallGraphEnabled, true);
-    const probeEnabled = probeAccessEnabled();
-    const list = enabled
-      ? CallGraphProjectConfig.all().map(({ id, name, entry }) => ({
-          id,
-          name,
-          probeEnabled: probeEnabled && Boolean(entry),
-        }))
-      : [];
-    const activeSession = probeEnabled ? this.probes.activeSession(this.owner(req)) : undefined;
-    return ResponseUtil.success({ enabled, probeEnabled, list, activeSession });
+    return ResponseUtil.success({
+      enabled,
+      list: enabled ? this.hub.projects() : [],
+      activeSession: enabled ? this.sessions.activeSession(this.owner(req)) : undefined,
+    });
   }
 
   @Post('scan')
-  async scan(@Body() form: ProjectForm) {
-    const catalog = await this.analysis.scan(form.project);
-    return ResponseUtil.success({ ...catalog, project: form.project });
+  scan(@Body() form: ProjectForm) {
+    const catalog = this.hub.catalog(form.project, form.instanceId);
+    return ResponseUtil.success({
+      project: form.project,
+      instanceId: form.instanceId ?? undefined,
+      routes: catalog.routes,
+      warnings: catalog.warnings,
+    });
   }
 
   @Post('graph')
-  async graph(@Body() form: RouteForm) {
-    return ResponseUtil.success(await this.analysis.graph(form.project, form.routeId));
+  graph(@Body() form: RouteForm) {
+    return ResponseUtil.success(this.hub.graph(form.project, form.routeId, form.instanceId));
   }
 
   @Post('start')
   async start(@Body() form: StartForm, @Req() req: ControlPlaneSessionRequest) {
-    const owner = this.owner(req);
-    this.probes.assertAvailable();
-    const target = await this.analysis.target(form.project, form.routeId);
-    return ResponseUtil.success(
-      this.probes.start(owner, target, {
-        maxCallsPerRequest: getConfig(
-          ConfigServiceKeys.CallGraphMaxCallsPerRequest,
-          DEFAULT_PROBE_LIMITS.maxCallsPerRequest,
-        ),
-        maxSnapshotValuesPerCall: getConfig(
-          ConfigServiceKeys.CallGraphMaxSnapshotValuesPerCall,
-          DEFAULT_PROBE_LIMITS.maxSnapshotValuesPerCall,
-        ),
-      }),
-    );
+    return ResponseUtil.success(await this.sessions.start(this.owner(req), form));
   }
 
   @Post('stop')
-  async stop(@Body() form: SessionForm, @Req() req: ControlPlaneSessionRequest) {
-    return ResponseUtil.success(await this.probes.stop(this.owner(req), form.sessionId));
+  stop(@Body() form: SessionForm, @Req() req: ControlPlaneSessionRequest) {
+    return ResponseUtil.success(this.sessions.stop(this.owner(req), form.sessionId));
   }
 
   @Get('events')
@@ -79,6 +62,6 @@ export class CallGraphController {
     @Req() req: ControlPlaneSessionRequest,
     @Res() response: Response,
   ) {
-    this.probes.owned(this.owner(req), query.sessionId).stream(query.after, response);
+    this.sessions.owned(this.owner(req), query.sessionId).stream(query.after, response);
   }
 }

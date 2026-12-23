@@ -1,9 +1,9 @@
-import { ProjectException } from '@nest-cloud/sdk';
+import { type LiveEvent, ProjectException } from '@nest-cloud/sdk';
 import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
 
 import { CALL_GRAPH_LIMITS } from '../constants/probe-limits.constants';
-export type ProbeEvent = { type: string; [key: string]: unknown };
+export type ProbeEvent = LiveEvent;
 type StreamEntry = { seq: number; line: string; size: number; offset: number; next?: StreamEntry };
 type Subscriber = {
   response: Response;
@@ -22,7 +22,9 @@ export class ProbeSession {
   private firstSeq = 1;
   private bytes = 0;
   closed = false;
-  port?: number;
+  get replayBytes() {
+    return this.bytes;
+  }
   constructor(
     readonly owner: string,
     readonly project: string,
@@ -53,7 +55,7 @@ export class ProbeSession {
   private flush(client: Subscriber) {
     const res = client.response;
     if (res.destroyed || res.writableEnded) return;
-    // A stalled cursor retains its pending linked list even after history eviction.
+    // 已连接的读取游标仍然引用待发送记录，淘汰回放记录本身无法释放这部分内存。
     if (
       client.blocked &&
       this.tail.offset - client.cursor.offset > CALL_GRAPH_LIMITS.maxSubscriberBacklogBytes
@@ -77,7 +79,7 @@ export class ProbeSession {
 
   stream(after: number, res: Response) {
     if (after < this.firstSeq - 1)
-      throw new ProjectException('历史事件已过期，请重新启动探针', 410);
+      throw new ProjectException('历史事件已过期，请重新开始监听', 410);
     if (after > this.tail.seq) throw new ProjectException('事件游标无效', 400);
     if (this.clients.size >= CALL_GRAPH_LIMITS.streams)
       throw new ProjectException('会话连接数达到上限', 429);
@@ -126,12 +128,14 @@ export class ProbeSession {
     this.flush(client);
   }
 
-  /** 回放期限结束、服务关闭或新会话替换旧会话时释放仍在等待的连接。 */
+  /** 回放期限结束、容量不足或服务关闭时释放仍在等待的连接。 */
   dispose() {
     for (const { response } of this.clients) {
       if (!response.destroyed && !response.writableEnded) response.destroy();
     }
     this.history.clear();
+    this.bytes = 0;
+    this.tail = { seq: this.tail.seq, line: '', size: 0, offset: 0 };
   }
 
   finish(state: 'stopped' | 'error', message: string) {

@@ -7,7 +7,6 @@ export type ControlPlaneSessionRequest = Request & {
   session: Request['session'] & {
     controlPlaneTokenDigest?: string;
     observabilityOwner?: string;
-    probeTokenDigest?: string;
   };
   verifiedConsoleSession?: boolean;
   verifiedControlPlaneTokenDigest?: string;

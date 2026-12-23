@@ -1,4 +1,4 @@
-import { button, element, toggle, updateText } from './elements.js';
+import { button, element, methodSource, toggle, updateText } from './elements.js';
 import { defaultFilters, sameMethods, type DiagramView, type MethodModel } from './model.js';
 import type { MethodNode } from './types.js';
 
@@ -29,7 +29,7 @@ export class MethodFilter {
     this.panel.setAttribute('aria-label', '过滤方法');
     const toolbar = element('div', 'cg-tools');
     this.search.type = 'search';
-    this.search.placeholder = '搜索方法名或源码位置';
+    this.search.placeholder = '搜索服务名、方法名或源码位置';
     this.search.setAttribute('aria-label', '搜索方法');
     this.search.oninput = () => this.filterList();
     this.clear = button('清除过滤', () => {
@@ -84,6 +84,19 @@ export class MethodFilter {
     this.search.select();
   }
 
+  get keyword() {
+    return this.search.value;
+  }
+
+  restore(keyword = '') {
+    this.panel.hidden = true;
+    this.search.value = keyword;
+    this.seconds.value = this.model.filters.minimumSeconds;
+    this.candidates = undefined;
+    this.items.clear();
+    this.list.replaceChildren();
+  }
+
   update(view: DiagramView, hasRequest: boolean) {
     if (this.panel.hidden) return;
     const { excluded, hideStatic, hideUnexecuted, minimumSeconds } = this.model.filters;
@@ -97,13 +110,19 @@ export class MethodFilter {
       for (const node of view.candidates) this.items.set(node.id, this.createItem(node));
       this.filterList();
     }
-    for (const { id, file, line, computationOnly } of view.candidates) {
+    for (const node of view.candidates) {
+      const { id, computationOnly } = node;
       const item = this.items.get(id)!;
       item.checkbox.checked = !view.visible.has(id);
       item.checkbox.disabled = view.automatic.has(id);
       item.locate.disabled = !view.visible.has(id);
-      const prefix = computationOnly ? (hideStatic ? '已过滤本地计算 · ' : '本地同步计算 · ') : '';
-      updateText(item.location, prefix + file + ':' + line);
+      const prefix =
+        computationOnly && this.model.known.has(id)
+          ? hideStatic
+            ? '已过滤本地计算 · '
+            : '本地同步计算 · '
+          : '';
+      updateText(item.location, prefix + methodSource(node));
     }
   }
 
@@ -112,7 +131,7 @@ export class MethodFilter {
     const label = element('label');
     const checkbox = element('input', 'form-check-input');
     checkbox.type = 'checkbox';
-    const text = node.name + '（' + node.file + ':' + node.line + '）';
+    const text = node.name + '（' + methodSource(node) + '）';
     checkbox.setAttribute('aria-label', '隐藏 ' + text);
     checkbox.onchange = () => {
       const { excluded } = this.model.filters;

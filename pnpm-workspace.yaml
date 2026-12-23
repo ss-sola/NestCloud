@@ -9,4 +9,3 @@ allowBuilds:
   '@nestjs/core': true
   '@swc/core': false
   esbuild: true
-  msgpackr-extract: false

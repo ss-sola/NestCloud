@@ -1,22 +1,21 @@
 import { ApiCallGraph, CallGraphHttpError } from './api.js';
 import { applyEvents, emptyRecording, type Recording } from './apiCallTrace.js';
-import { requestRouteResolver } from './route.js';
-import type { AgentEvent, ProjectRoute } from './types.js';
+import type { ActiveSession, AgentEvent, CaptureMode, ListenOptions } from './types.js';
 
-interface Session {
-  id: string;
-  resolveRoute: ReturnType<typeof requestRouteResolver>;
+interface Session extends ActiveSession {
   cursor: number;
+  captured?: string;
 }
 
 const flushDelayMs = 40;
 const maxBatch = 2048;
+const retryDelays = [1000, 2500, 5000];
 
 export function message(cause: unknown) {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-/** 单个页面只有一条订阅；跨项目切换前须先停止所属会话。 */
+/** 每次监听只有一个接口。HTTP 请求和方法事件按 requestId、callId 两级隔离。 */
 export class ProbeClient {
   recording: Recording = emptyRecording();
   busy = false;
@@ -24,6 +23,11 @@ export class ProbeClient {
   streamError = '';
   warning = '';
   historyExpired = false;
+  mode: CaptureMode = 'next';
+  private pinnedId?: string;
+  private seen = 0;
+  private retryTimer?: number;
+  private attempts = 0;
   private session?: Session;
   private connection?: AbortController;
   private disposed = false;
@@ -38,23 +42,54 @@ export class ProbeClient {
     return Boolean(this.session);
   }
 
+  get expiresAt() {
+    return this.session?.expiresAt;
+  }
+  get following() {
+    return this.mode === 'continuous' && !this.pinnedId;
+  }
+  get selected() {
+    const id = this.pinnedId ?? this.recording.latestRequestId;
+    return id ? this.recording.requests.get(id) : undefined;
+  }
+  get unread() {
+    return this.pinnedId ? Math.max(0, this.recording.requestCount - this.seen) : 0;
+  }
+
+  select(requestId: string) {
+    if (!this.recording.requests.has(requestId)) return;
+    this.pinnedId = requestId;
+    this.seen = this.recording.requestCount;
+  }
+
+  follow() {
+    if (this.mode === 'continuous') this.pinnedId = undefined;
+  }
+
   reset() {
     if (this.session) return;
     this.recording = emptyRecording();
+    this.mode = 'next';
+    this.seen = 0;
+    this.attempts = 0;
+    this.pinnedId = undefined;
     this.error = this.streamError = this.warning = '';
     this.historyExpired = false;
   }
 
-  async start(project: string, routes: readonly ProjectRoute[]) {
+  async start(options: ListenOptions) {
     if (this.busy || this.session || this.disposed) return;
     this.busy = true;
-    this.reset();
+    this.error = '';
     this.update();
     try {
-      const { sessionId } = await ApiCallGraph.start(project);
-      // 请求发出后若用户切走页面，仍须回收已创建的目标进程。
-      if (this.disposed) await ApiCallGraph.stop(sessionId);
-      else this.attach(sessionId, routes);
+      const session = await ApiCallGraph.start(options);
+      // 离开页面时仍可能有未返回的开启请求，此时只结束监听，业务进程继续运行。
+      if (this.disposed) await ApiCallGraph.stop(session.sessionId);
+      else {
+        this.attach({ ...options, ...session });
+        return true;
+      }
     } catch (cause) {
       this.error = message(cause);
     } finally {
@@ -63,9 +98,11 @@ export class ProbeClient {
     }
   }
 
-  attach(sessionId: string, routes: readonly ProjectRoute[]) {
+  attach(options: ActiveSession) {
     if (this.session || this.disposed) return;
-    this.session = { id: sessionId, resolveRoute: requestRouteResolver(routes), cursor: 0 };
+    this.reset();
+    this.mode = options.mode;
+    this.session = { ...options, cursor: 0 };
     this.connect();
   }
 
@@ -73,6 +110,7 @@ export class ProbeClient {
   connect() {
     const session = this.session;
     if (!session || this.disposed || this.connection || this.historyExpired) return;
+    this.clearRetry();
     const controller = new AbortController();
     const { signal } = controller;
     this.connection = controller;
@@ -88,7 +126,9 @@ export class ProbeClient {
       if (timer !== undefined) window.clearTimeout(timer);
       timer = undefined;
       if (!batch.length || this.disposed || this.session !== session) return;
-      this.recording = applyEvents(this.recording, batch);
+      this.recording = applyEvents(this.recording, batch, this.pinnedId);
+      if (session.mode === 'next' && session.captured && !this.pinnedId)
+        this.select(session.captured);
       this.recording.liveReturns = liveReturns;
       batch = [];
       liveReturns = undefined;
@@ -97,13 +137,24 @@ export class ProbeClient {
     this.flushPending = flush;
     const receive = (event: AgentEvent, live: boolean) => {
       if (signal.aborted || event.seq <= session.cursor || this.session !== session) return;
-      if (event.seq > session.cursor + 1) this.warning = '部分探针事件缺失，调用关系可能不完整。';
+      if (event.seq > session.cursor + 1) this.warning = '部分监听事件缺失，调用关系可能不完整。';
       session.cursor = event.seq;
+      this.attempts = 0;
       if (event.type === 'request') {
-        const routeId = session.resolveRoute(event);
-        if (!routeId) return;
-        event = { ...event, routeId };
+        // 只在根请求上匹配监听条件。下游方法可以来自另一服务或实例。
+        if (
+          event.routeId !== session.routeId ||
+          (event.service && event.service !== session.project) ||
+          (session.instanceId && session.instanceId !== event.instanceId) ||
+          (session.traceId && event.traceId !== session.traceId) ||
+          (session.userId && event.userId !== session.userId)
+        )
+          return;
+        // 详情使用采集时的选项。停止后调整下一次监听不改变已显示的记录。
+        event = { ...event, captureLevel: session.captureLevel ?? 'timing' };
+        if (session.mode === 'next') session.captured ??= event.requestId;
       }
+      if (session.captured && 'requestId' in event && event.requestId !== session.captured) return;
       batch.push(event);
       if (live && event.type === 'leave' && event.state === 'ok') {
         liveReturns ??= { sequences: new Set(), receivedAt: 0, requestIds: new Set() };
@@ -118,7 +169,11 @@ export class ProbeClient {
       } else if (batch.length >= maxBatch) flush();
       else timer ??= window.setTimeout(flush, flushDelayMs);
     };
-    void ApiCallGraph.events(session.id, session.cursor, signal, receive)
+    let transient = true;
+    void ApiCallGraph.events(
+      { sessionId: session.sessionId, after: session.cursor, signal },
+      receive,
+    )
       .then(() => {
         if (!signal.aborted) this.streamError = '实时连接已断开，可从上次收到的事件继续。';
       })
@@ -129,6 +184,7 @@ export class ProbeClient {
           return;
         }
         this.historyExpired = cause instanceof CallGraphHttpError && cause.status === 410;
+        transient = !(cause instanceof CallGraphHttpError) || cause.status >= 500;
         this.streamError = message(cause);
       })
       .finally(() => {
@@ -136,6 +192,9 @@ export class ProbeClient {
         if (this.connection !== controller) return;
         this.connection = undefined;
         this.flushPending = undefined;
+        if (transient && this.streamError && !this.disposed && this.attempts < retryDelays.length) {
+          this.retryTimer = window.setTimeout(() => this.connect(), retryDelays[this.attempts++]);
+        }
         if (!this.disposed) this.update();
       });
   }
@@ -151,7 +210,13 @@ export class ProbeClient {
     if (!this.disposed) this.update();
   }
 
+  private clearRetry() {
+    if (this.retryTimer !== undefined) window.clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+  }
+
   private detach() {
+    this.clearRetry();
     this.flushPending?.();
     this.flushPending = undefined;
     this.connection?.abort();
@@ -167,12 +232,12 @@ export class ProbeClient {
     this.error = '';
     this.update();
     try {
-      await ApiCallGraph.stop(session.id);
+      await ApiCallGraph.stop(session.sessionId);
       if (this.session === session) {
-        // 流比停止接口晚到或已断开时，停止响应也确认了目标进程的退出。
+        // 断线时不能依赖最终状态帧，停止接口确认后再释放本地会话。
         this.flushPending?.();
         this.recording.status = { type: 'status', seq: session.cursor, state: 'stopped' };
-        if (this.streamError) this.warning = '已停止探针，断开期间的事件可能缺失。';
+        if (this.streamError) this.warning = '已停止监听，断开期间的事件可能缺失。';
         this.detach();
       }
     } catch (cause) {
@@ -192,7 +257,7 @@ export class ProbeClient {
     this.disposed = true;
     const session = this.session;
     this.detach();
-    if (session && !this.busy) void ApiCallGraph.stop(session.id).catch(() => undefined);
+    if (session && !this.busy) void ApiCallGraph.stop(session.sessionId).catch(() => undefined);
     this.recording = emptyRecording();
   }
 }

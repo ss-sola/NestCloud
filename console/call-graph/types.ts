@@ -11,6 +11,7 @@ export interface MethodNode {
   name: string;
   file: string;
   line: number;
+  service?: string;
   anonymous?: boolean;
   computationOnly?: boolean;
   kind?: 'queue' | 'worker';
@@ -25,9 +26,7 @@ export interface MethodGraph {
 
 export interface RouteCatalog {
   project: string;
-  framework?: 'koa' | 'nestjs' | 'unknown';
-  entry?: string;
-  workerEntries?: string[];
+  instanceId?: string;
   routes: ProjectRoute[];
   warnings: string[];
 }
@@ -44,15 +43,19 @@ export type AgentEvent = { seq: number } & (
       type: 'status';
       state: 'starting' | 'listening' | 'stopped' | 'error';
       message?: string;
-      port?: number;
     }
   | {
       type: 'request';
+      captureLevel?: CaptureLevel;
       requestId: string;
       routeId?: string;
       method: string;
       path: string;
       startedAt: number;
+      traceId?: string;
+      instanceId?: string;
+      service?: string;
+      userId?: string;
       requestHeaders?: unknown;
       parameters?: RequestParameters;
     }
@@ -62,8 +65,9 @@ export type AgentEvent = { seq: number } & (
       requestId: string;
       callId: string;
       parentId: string | null;
+      startedAt?: number;
       node: MethodNode;
-      args: unknown;
+      args?: unknown;
       queueAnchor?: string;
     }
   | {
@@ -71,15 +75,18 @@ export type AgentEvent = { seq: number } & (
       requestId: string;
       callId: string;
       durationMs: number;
-      result: unknown;
+      result?: unknown;
+      parameters?: RequestParameters;
       state: 'ok' | 'error';
     }
   | {
       type: 'end';
       requestId: string;
-      status: number;
-      durationMs: number;
-      dropped: number;
+      status?: number;
+      aborted?: boolean;
+      incomplete?: boolean;
+      durationMs?: number;
+      dropped?: number;
       parameters?: RequestParameters;
       responseHeaders?: unknown;
       responseBody?: unknown;
@@ -87,14 +94,40 @@ export type AgentEvent = { seq: number } & (
 );
 
 export interface ProjectOption {
+  supportsUserFilter?: boolean;
   id: string;
   name: string;
-  probeEnabled: boolean;
+  instances: { id: string; name: string }[];
 }
 
 export interface ProjectCatalog {
   list: ProjectOption[];
   enabled: boolean;
-  probeEnabled: boolean;
-  activeSession?: { project: string; sessionId: string; port?: number };
+  activeSession?: ActiveSession;
+}
+
+export interface ServiceTarget {
+  project: string;
+  instanceId?: string;
+}
+
+export interface RouteTarget extends ServiceTarget {
+  routeId: string;
+}
+
+export type CaptureMode = 'next' | 'continuous';
+export type CaptureLevel = 'timing' | 'inputs' | 'full';
+
+export interface ListenOptions extends RouteTarget {
+  mode: CaptureMode;
+  captureLevel?: CaptureLevel;
+  sampleRate?: number;
+  maxRequestsPerSecond?: number;
+  traceId?: string;
+  userId?: string;
+}
+
+export interface ActiveSession extends ListenOptions {
+  sessionId: string;
+  expiresAt: number;
 }

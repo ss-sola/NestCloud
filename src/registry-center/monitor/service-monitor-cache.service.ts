@@ -1,84 +1,103 @@
-import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, type BeforeApplicationShutdown } from '@nestjs/common';
 import { createClient, type RedisClientType } from '@redis/client';
-import { randomUUID } from 'node:crypto';
 import { ConfigKeys, getConfig } from '@nest-cloud/sdk';
 import { ConfigServiceKeys } from '../../config-keys';
 import { SERVICE_MONITOR_DEFAULTS as defaults } from '../../constants/service-monitor.constants';
 import {
-  RENEW_MONITOR_LEASE,
-  SAVE_MONITOR_SNAPSHOT,
+  READ_MONITOR_SAMPLES,
+  REMOVE_MONITOR_SAMPLE,
+  SAVE_MONITOR_SAMPLE,
 } from '../../constants/service-monitor-redis.constants';
 import { DEFAULT_REDIS_PREFIX, REGISTRY_REDIS_RESILIENCE_OPTIONS } from '../registry.constants';
-import type { ServiceMonitorCache } from './service-monitor.types';
+import type { ServiceMonitorCacheEntry } from './service-monitor.types';
+import { ServiceMonitorMetricsUtil } from './service-monitor-metrics.util';
 
 @Injectable()
-export class ServiceMonitorCacheService implements OnModuleDestroy {
+export class ServiceMonitorCacheService implements BeforeApplicationShutdown {
   private readonly logger = new Logger(ServiceMonitorCacheService.name);
-  private readonly owner = randomUUID();
   private readonly client?: RedisClientType;
-  private readonly key: string;
-  private readonly leaseKey: string;
+  private readonly keys: string[];
 
   constructor() {
     const prefix = getConfig(ConfigServiceKeys.RegistryRedisKeyPrefix, DEFAULT_REDIS_PREFIX, false);
-    this.key = `${prefix}:{service-monitor}:latest`;
-    this.leaseKey = `${prefix}:{service-monitor}:lease`;
+    this.keys = [prefix + ':{service-monitor}:samples', prefix + ':{service-monitor}:expires'];
     const redisUrl = getConfig(ConfigServiceKeys.RegistryRedisUrl, '', false);
-    if (
-      !redisUrl ||
-      !getConfig(ConfigKeys.ServiceMonitorToken, '', false) ||
-      !getConfig(ConfigKeys.ControlPlaneToken, '', false)
-    )
-      return;
+    if (!redisUrl || !getConfig(ConfigKeys.ControlPlaneToken, '', false)) return;
     this.client = createClient({
       url: redisUrl,
       ...REGISTRY_REDIS_RESILIENCE_OPTIONS,
-      commandsQueueMaxLength: 32,
+      commandsQueueMaxLength: 256,
     });
     this.client.on('error', () => this.logger.debug('指标 Redis 连接暂不可用'));
     void this.client.connect().catch(() => undefined);
   }
 
-  async claim(ttlMs: number): Promise<'redis' | 'memory' | 'standby'> {
-    if (!this.client?.isReady) return 'memory';
-    try {
-      const acquired = await this.client.eval(RENEW_MONITOR_LEASE, {
-        keys: [this.leaseKey],
-        arguments: [this.owner, String(this.ttl(ttlMs))],
-      });
-      return acquired === 1 ? 'redis' : 'standby';
-    } catch {
-      return 'memory';
-    }
-  }
-
-  async read(): Promise<ServiceMonitorCache | undefined> {
+  async read(): Promise<ServiceMonitorCacheEntry[] | undefined> {
     if (!this.client?.isReady) return;
     try {
-      const raw = await this.client.get(this.key);
-      if (raw) return JSON.parse(raw) as ServiceMonitorCache;
+      const values = await this.client.eval(READ_MONITOR_SAMPLES, { keys: this.keys });
+      if (!Array.isArray(values)) return;
+      const entries: ServiceMonitorCacheEntry[] = [];
+      for (const raw of values) {
+        if (typeof raw !== 'string') continue;
+        try {
+          const entry = JSON.parse(raw) as ServiceMonitorCacheEntry;
+          const row = entry?.row;
+          if (
+            !row ||
+            row.status !== 'available' ||
+            !Number.isSafeInteger(entry.receivedAt) ||
+            typeof row.id !== 'string' ||
+            typeof row.name !== 'string' ||
+            !ServiceMonitorMetricsUtil.isAddress(row)
+          )
+            continue;
+          row.metrics = ServiceMonitorMetricsUtil.parse(row.metrics);
+          entries.push(entry);
+        } catch {
+          // 单条损坏的缓存不影响其他实例。
+        }
+      }
+      return entries;
     } catch {
-      // 请求退回当前副本内存里的最后一份快照。
+      return undefined;
     }
   }
 
-  async write(snapshot: ServiceMonitorCache, ttlMs: number): Promise<void> {
+  async write(connectionId: string, entry: ServiceMonitorCacheEntry, intervalMs: number) {
     if (!this.client?.isReady) return;
+    const ttl = Math.max(defaults.minCacheTtlMs, intervalMs * defaults.cacheTtlIntervals);
     try {
-      await this.client.eval(SAVE_MONITOR_SNAPSHOT, {
-        keys: [this.leaseKey, this.key],
-        arguments: [this.owner, JSON.stringify(snapshot), String(this.ttl(ttlMs))],
+      await this.client.eval(SAVE_MONITOR_SAMPLE, {
+        keys: this.keys,
+        arguments: [connectionId, JSON.stringify(entry), String(ttl)],
       });
     } catch {
-      // 采集器已经保留本轮快照，连接恢复后重新竞争租约。
+      // 内存已保留最新值。连接恢复后下一次上报会更新共享快照。
     }
   }
 
-  onModuleDestroy(): void {
-    if (this.client?.isOpen) this.client.destroy();
+  async remove(connectionId: string) {
+    if (!this.client?.isReady) return;
+    try {
+      await this.client.eval(REMOVE_MONITOR_SAMPLE, { keys: this.keys, arguments: [connectionId] });
+    } catch {
+      // 断开时 Redis 不可达，由该连接自己的到期时间回收。
+    }
   }
 
-  private ttl(intervalMs: number): number {
-    return Math.max(defaults.minCacheTtlMs, intervalMs * 3);
+  // 实例在 onModuleDestroy 中注销。等其清理命令入队后再排空连接。
+  async beforeApplicationShutdown(): Promise<void> {
+    const client = this.client;
+    if (!client?.isOpen) return;
+    if (!client.isReady) {
+      client.destroy();
+      return;
+    }
+    try {
+      await client.close();
+    } catch {
+      if (client.isOpen) client.destroy();
+    }
   }
 }

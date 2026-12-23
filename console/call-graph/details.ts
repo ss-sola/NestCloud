@@ -1,9 +1,11 @@
 import { httpEntryId } from './apiCallBranches.js';
 import { formatDuration, type Invocation, type RecordedRequest } from './apiCallTrace.js';
-import { button, element, updateText } from './elements.js';
+import { button, element, httpStatus, methodSource, runningTime, updateText } from './elements.js';
 import type { MethodNode, ProjectRoute } from './types.js';
 
 const pageSize = 100;
+const timingOnly = '本次仅采集调用关系和耗时。要查看参数，请在开启监听前选择采集内容。';
+const inputsOnly = '本次未采集出参。';
 
 export function historyPage(count: number, index?: number) {
   const selected = index === undefined ? count - 1 : Math.min(Math.max(0, index), count - 1);
@@ -51,6 +53,8 @@ export class MethodDetails {
   private wasFinished = false;
   private request?: RecordedRequest;
   private interrupted = false;
+  private runningSince?: number;
+  private statusText = '';
 
   constructor(route: ProjectRoute, close: () => void) {
     this.route = route;
@@ -89,35 +93,58 @@ export class MethodDetails {
   hide() {
     this.panel.hidden = true;
     this.nodeId = undefined;
+    this.chosen = undefined;
+    this.runningSince = undefined;
     this.previousCall = undefined;
     this.request = undefined;
     this.calls = [];
+    this.heading.textContent = this.source.textContent = this.status.textContent = '';
+    this.jump.value = '';
     this.selector.replaceChildren();
     this.body.replaceChildren();
   }
 
+  get selectedIndex() {
+    return this.chosen;
+  }
+
+  updateTime(now: number) {
+    if (this.runningSince && !this.panel.hidden) this.showStatus(now);
+  }
+
+  private showStatus(now: number) {
+    const elapsed = runningTime(this.runningSince, now);
+    updateText(this.status, elapsed ? this.statusText + ' · ' + elapsed : this.statusText);
+  }
+
   show(
     node: MethodNode,
-    request: RecordedRequest | undefined,
-    calls: Invocation[],
-    interrupted: boolean,
+    context: {
+      request?: RecordedRequest;
+      calls: Invocation[];
+      interrupted: boolean;
+      selectedIndex?: number;
+    },
   ) {
+    const { request, calls, interrupted } = context;
     const entry = node.id === httpEntryId;
     const switching = this.nodeId !== node.id || this.requestId !== request?.requestId;
     if (switching) {
       this.nodeId = node.id;
       this.requestId = request?.requestId;
-      this.chosen = undefined;
+      this.chosen = context.selectedIndex;
       this.start = this.end = 0;
       this.previousCall = undefined;
       this.jump.value = '';
       this.panel.scrollTop = 0;
       this.panel.setAttribute('aria-label', entry ? '入口详情' : '方法详情');
       this.heading.textContent = entry ? 'HTTP 入口' : node.name;
-      this.source.textContent = entry
-        ? this.route.method + ' ' + this.route.path
-        : node.file + ':' + node.line;
     }
+    const http = request ?? this.route;
+    const source = entry
+      ? [request?.service, http.method + ' ' + http.path].filter(Boolean).join(' · ')
+      : methodSource(node);
+    updateText(this.source, source);
     this.panel.hidden = false;
     this.calls = calls;
     this.interrupted = interrupted;
@@ -153,6 +180,7 @@ export class MethodDetails {
     this.selector.hidden = count <= 1;
     this.pagination.hidden = count <= pageSize;
     if (!call) {
+      this.runningSince = undefined;
       this.status.textContent = '当前没有该方法的调用记录。';
       this.body.replaceChildren();
       return;
@@ -190,46 +218,61 @@ export class MethodDetails {
       : terminal
         ? '未记录返回'
         : '执行中';
-    updateText(
-      this.status,
-      (chosen === undefined ? '请求内顺序 #' + call.requestOrder + ' · ' : '') + result,
-    );
+    this.runningSince = !terminal && !call.exit ? call.startedAt : undefined;
+    this.statusText =
+      (chosen === undefined ? '请求内顺序 #' + call.requestOrder + ' · ' : '') + result;
+    this.showStatus(Date.now());
     if (call !== this.previousCall || this.wasFinished !== terminal) {
       this.previousCall = call;
       this.wasFinished = terminal;
+      const level = this.request?.captureLevel;
+      if (level === 'timing') {
+        this.body.replaceChildren(element('p', 'cg-note', timingOnly));
+        return;
+      }
+      const args =
+        call.exit?.parameters && call.args && typeof call.args === 'object'
+          ? { ...call.args, parameters: call.exit.parameters }
+          : call.args;
       this.body.replaceChildren(
-        field('入参', call.args, '未记录入参'),
-        field(
-          call.exit?.state === 'error' ? '异常' : '出参',
-          call.exit?.result,
-          call.exit ? 'undefined' : terminal ? '未记录返回' : '等待返回…',
-        ),
+        field('入参', args, '未记录入参'),
+        level === 'inputs'
+          ? element('p', 'cg-note', inputsOnly)
+          : field(
+              call.exit?.state === 'error' ? '异常' : '出参',
+              call.exit?.result,
+              call.exit ? 'undefined' : terminal ? '未记录返回' : '等待返回…',
+            ),
       );
     }
   }
 
   private showHttp(request?: RecordedRequest) {
     const end = request?.end;
-    const note = end ? '未记录' : this.interrupted ? '未收到响应结束记录' : '等待响应…';
+    const note =
+      end?.aborted || end?.incomplete
+        ? '连接已中断'
+        : end
+          ? '未记录'
+          : this.interrupted
+            ? '未收到响应结束记录'
+            : '等待响应…';
     const pending = end || this.interrupted ? '未记录' : '尚未采集';
-    const status = end
-      ? (end.status >= 400 ? '异常' : '已返回') +
-        ' · HTTP ' +
-        end.status +
-        ' · ' +
-        formatDuration(end.durationMs)
-      : request
-        ? this.interrupted
-          ? '未完成'
-          : '执行中'
-        : '待采集';
-    this.status.textContent = status;
+    const info = httpStatus(request, this.interrupted);
+    this.runningSince = info.state === 'running' ? request?.startedAt : undefined;
+    const status = [info.label];
+    if (info.status !== undefined) status.push('HTTP ' + info.status);
+    if (info.durationMs !== undefined) status.push(formatDuration(info.durationMs));
+    this.statusText = status.join(' · ');
+    this.showStatus(Date.now());
     if (!request) {
       this.body.replaceChildren(element('p', 'cg-note', '尚无请求记录。'));
       return;
     }
-    if (this.route.method !== request.method || this.route.path !== request.path)
-      this.status.append(' · ' + request.method + ' ' + request.path);
+    if (request.captureLevel === 'timing') {
+      this.body.replaceChildren(element('p', 'cg-note', timingOnly));
+      return;
+    }
     if (
       !request.parameters &&
       request.requestHeaders === undefined &&
@@ -250,8 +293,12 @@ export class MethodDetails {
     this.body.replaceChildren(
       field('请求头', request.requestHeaders, '未记录请求头', '无请求头'),
       params,
-      field('响应头', end?.responseHeaders, note, '无响应头'),
-      field('返回值', end?.responseBody, note),
+      ...(request.captureLevel === 'inputs'
+        ? [element('p', 'cg-note', inputsOnly)]
+        : [
+            field('响应头', end?.responseHeaders, note, '无响应头'),
+            field('返回值', end?.responseBody, note),
+          ]),
     );
   }
 }

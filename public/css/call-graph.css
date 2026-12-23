@@ -31,8 +31,6 @@
   margin: 0;
 }
 .nc-call-graph .cg-chooser,
-.nc-call-graph .cg-requests,
-.nc-call-graph .cg-session,
 .nc-call-graph .cg-warnings {
   flex: none;
   border: 1px solid var(--cg-rule);
@@ -45,8 +43,7 @@
 .nc-call-graph .cg-actions,
 .nc-call-graph .cg-route-description,
 .nc-call-graph .cg-picker-title,
-.nc-call-graph .cg-catalog-header,
-.nc-call-graph .cg-requests {
+.nc-call-graph .cg-catalog-header {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -95,7 +92,6 @@
   white-space: nowrap;
   font: 600 14px/1.4 var(--cg-code);
 }
-.nc-call-graph [data-route-file],
 .nc-call-graph .cg-route small {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -105,14 +101,6 @@
 .nc-call-graph .cg-notice {
   color: var(--cg-muted);
   padding: 6px 3px;
-}
-.nc-call-graph .cg-session {
-  padding-block: 9px;
-  background: #ebf6ff;
-  border-color: #cae2f9;
-  color: #1f578c;
-  overflow-wrap: anywhere;
-  font-size: 13px;
 }
 .nc-call-graph .cg-warnings {
   color: #75420e;
@@ -145,12 +133,11 @@
 }
 .nc-call-graph .cg-scan {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr) max-content;
   align-items: center;
   gap: 12px;
 }
-.nc-call-graph .cg-scan label,
-.nc-call-graph .cg-requests label {
+.nc-call-graph .cg-scan label {
   font-weight: 600;
 }
 .nc-call-graph .cg-catalog {
@@ -226,22 +213,346 @@
 .nc-call-graph .cg-picker .cg-chooser {
   max-height: 85dvh;
 }
-.nc-call-graph .cg-requests {
-  padding-block: 8px;
+.nc-call-graph .cg-listen {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid var(--cg-rule);
+  border-radius: var(--nc-radius);
+  background: var(--nc-surface);
+}
+.nc-call-graph .cg-listen .btn {
+  min-height: var(--nc-control-height);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.nc-call-graph .cg-listen > input {
+  flex: 1 1 135px;
+  min-width: 0;
+  max-width: 250px;
+  min-height: var(--nc-control-height);
+}
+.nc-call-graph .cg-sampling,
+.nc-call-graph .cg-level-note {
+  order: 3;
+  flex: 1 0 100%;
+  color: var(--cg-muted);
   font-size: 13px;
 }
-.nc-call-graph .cg-requests select {
-  width: min(100%, 340px);
+.nc-call-graph .cg-sampling {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding-top: 10px;
+  border-top: 1px solid var(--cg-rule);
 }
-.nc-call-graph .cg-requests span {
-  flex: 1 1 210px;
-  overflow-wrap: anywhere;
+.nc-call-graph .cg-sampling label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.nc-call-graph .cg-sampling input {
+  width: 82px;
+  font-variant-numeric: tabular-nums;
+}
+.nc-call-graph .cg-sampling[hidden],
+.nc-call-graph .cg-level-note[hidden] {
+  display: none;
+}
+.nc-call-graph .cg-session {
+  margin-left: auto;
+  font-size: 13px;
   color: var(--cg-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
 }
-.nc-call-graph .cg-graph {
-  flex: 1 0 22rem;
+.nc-call-graph .cg-session::before {
+  display: inline-block;
+  flex: none;
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.nc-call-graph .cg-session[data-state='active'] {
+  color: var(--nc-green);
+}
+.nc-call-graph .cg-session[data-state='error'] {
+  color: var(--nc-red);
+}
+.nc-call-graph .cg-workspace {
+  flex: 1 1 0;
+  min-height: min(440px, 70vh);
+  min-width: 0;
+  display: grid;
+  grid-template-columns: clamp(292px, 26vw, 352px) minmax(0, 1fr);
+  gap: var(--nc-gap);
+}
+.nc-call-graph .cg-workspace.cg-collapsed {
+  grid-template-columns: 46px minmax(0, 1fr);
+}
+.nc-call-graph .cg-requests,
+.nc-call-graph .cg-flow,
+.nc-call-graph .cg-request-body {
   display: flex;
   min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+}
+.nc-call-graph .cg-requests {
+  overflow: hidden;
+  background: var(--nc-surface);
+  border-radius: var(--nc-radius);
+  border: 1px solid var(--cg-rule);
+}
+.nc-call-graph .cg-request-head,
+.nc-call-graph .cg-panel-toggle,
+.nc-call-graph .cg-current,
+.nc-call-graph .cg-request-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nc-call-graph .cg-request-head {
+  min-height: 50px;
+  padding-inline: 12px;
+  justify-content: space-between;
+}
+.nc-call-graph .cg-panel-toggle {
+  border: 0;
+  padding: 5px 0;
+  background: transparent;
+  color: var(--nc-ink);
+  font-weight: 600;
+}
+.nc-call-graph .cg-panel-toggle:hover {
+  color: var(--nc-accent);
+}
+.nc-call-graph .cg-collapsed .cg-panel-toggle span,
+.nc-call-graph .cg-collapsed .cg-record-count {
+  display: none;
+}
+.nc-call-graph .cg-record-count {
+  color: var(--cg-muted);
+  font-size: 12px;
+}
+.nc-call-graph .cg-request-body {
+  flex: 1;
+}
+.nc-call-graph .cg-request-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 5px;
+  padding: 0 12px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--cg-rule);
+}
+.nc-call-graph .cg-minimum {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.nc-call-graph .cg-minimum input {
+  width: 64px;
+  min-height: 28px;
+  font-size: 12px;
+  appearance: textfield;
+}
+.nc-call-graph .cg-minimum input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.nc-call-graph .form-switch {
+  cursor: pointer;
+  white-space: nowrap;
+}
+.nc-call-graph .form-switch input {
+  cursor: pointer;
+}
+.nc-call-graph .cg-request-results {
+  position: relative;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  flex: 1;
+  min-height: 0;
+}
+.nc-call-graph .cg-request {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  gap: 3px;
+  border: 0;
+  border-bottom: 1px solid var(--cg-rule);
+  padding: 11px 13px;
+  text-align: left;
+  background: transparent;
+  color: var(--nc-text);
+}
+.nc-call-graph .cg-request:hover {
+  background: var(--nc-subtle);
+}
+.nc-call-graph .cg-request[aria-pressed='true'] {
+  box-shadow: inset 3px 0 var(--nc-accent);
+  background: var(--nc-soft);
+}
+.nc-call-graph .cg-request:focus-visible {
+  outline: 2px solid var(--nc-accent);
+  outline-offset: -2px;
+}
+.nc-call-graph .cg-request-line {
+  font: 12px/1.55 var(--cg-code);
+  flex-wrap: wrap;
+  gap: 4px 7px;
+}
+.nc-call-graph .cg-request-line time {
+  font-weight: 600;
+}
+.nc-call-graph .cg-request-status {
+  padding: 2px 6px;
+  font: 600 11px/1.4 var(--nc-sans);
+  border-radius: 5px;
+  background: var(--nc-amber-bg);
+  color: var(--nc-amber);
+}
+.nc-call-graph .cg-request[data-state='completed'] .cg-request-status {
+  background: var(--nc-green-bg);
+  color: var(--nc-green);
+}
+.nc-call-graph .cg-request:is([data-state='error'], [data-state='incomplete']) .cg-request-status {
+  background: var(--nc-red-bg);
+  color: var(--nc-red);
+}
+.nc-call-graph .cg-timing {
+  margin-inline-start: auto;
+}
+.nc-call-graph .cg-request-instance,
+.nc-call-graph .cg-request-trace,
+.nc-call-graph .cg-current-info > * {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nc-call-graph .cg-request-instance {
+  font-size: 13px;
+}
+.nc-call-graph .cg-request-trace,
+.nc-call-graph .cg-current-info small {
+  font: 12px/1.5 var(--cg-code);
+  color: var(--cg-muted);
+}
+.nc-call-graph .cg-limit,
+.nc-call-graph .cg-requests-empty {
+  font-size: 13px;
+  color: var(--cg-muted);
+  padding: 14px;
+}
+.nc-call-graph .cg-limit {
+  background: var(--nc-subtle);
+  border-top: 1px solid var(--cg-rule);
+  font-size: 12px;
+}
+.nc-call-graph .cg-flow {
+  gap: 10px;
+}
+.nc-call-graph .cg-current {
+  background: var(--nc-surface);
+  border: 1px solid var(--cg-rule);
+  border-radius: var(--nc-radius);
+  padding: 10px 14px;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.nc-call-graph .cg-current-info {
+  flex: 1 1 190px;
+  min-width: 0;
+  line-height: 1.7;
+}
+.nc-call-graph .cg-graph {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+@media (max-width: 980px) {
+  .nc-call-graph .cg-workspace {
+    gap: 8px;
+  }
+  .nc-call-graph .cg-listen {
+    gap: 8px;
+  }
+  .nc-call-graph .cg-listen > input {
+    max-width: none;
+  }
+}
+@media (max-width: 768px) {
+  .nc-call-graph .cg-workspace,
+  .nc-call-graph .cg-workspace.cg-collapsed {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+    min-height: 0;
+  }
+  .nc-call-graph .cg-requests {
+    flex: 0 0 auto;
+    max-height: 255px;
+  }
+  .nc-call-graph .cg-flow {
+    flex: 1 0 410px;
+    min-height: 410px;
+  }
+  .nc-call-graph .cg-request-body {
+    flex: 0 1 auto;
+  }
+  .nc-call-graph .cg-request-results {
+    flex: auto;
+  }
+  .nc-call-graph .cg-request-head {
+    min-height: 39px;
+  }
+  .nc-call-graph .cg-collapsed .cg-panel-toggle span,
+  .nc-call-graph .cg-collapsed .cg-record-count {
+    display: block;
+  }
+  .nc-call-graph .cg-listen {
+    padding: 10px;
+  }
+  .nc-call-graph .cg-listen > input {
+    flex-basis: 42%;
+  }
+  .nc-call-graph .cg-listen .btn-group {
+    flex: 1 0 100%;
+  }
+  .nc-call-graph .cg-level .btn {
+    font-size: 13px;
+    padding-inline: 5px;
+    white-space: normal;
+  }
+  .nc-call-graph .cg-listen [data-probe] {
+    order: 1;
+  }
+  .nc-call-graph .cg-session {
+    order: 2;
+  }
+  .nc-call-graph .cg-scan {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+  .nc-call-graph .cg-scan button {
+    grid-column: 2;
+    justify-self: end;
+  }
 }
 .nc-call-graph .cg-diagram {
   display: flex;
@@ -688,12 +999,6 @@
   .nc-call-graph .cg-route small {
     grid-column: 2;
   }
-  .nc-call-graph .cg-requests select {
-    width: calc(100% - 78px);
-  }
-  .nc-call-graph .cg-requests span {
-    flex-basis: 100%;
-  }
   .cg-diagram .cg-toolbar {
     gap: 5px;
     padding: 7px;
@@ -721,4 +1026,11 @@
   .cg-diagram .cg-return {
     display: none;
   }
+}
+
+.cg-diagram .nc-graph-edge[data-crosses-service='true'] .nc-graph-track {
+  stroke-dasharray: 7 4;
+}
+.cg-diagram .cg-metric {
+  font-variant-numeric: tabular-nums;
 }

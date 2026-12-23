@@ -3,6 +3,8 @@ import { GraphEdgeMotion } from './edge.js';
 type Point = { x: number; y: number };
 type Contact = { start: Point; point: Point };
 export type Camera = Point & { zoom: number };
+/** 手动视角以入口相对视口中心的偏移保存，切回请求时布局可能已发生变化。 */
+export type CameraView = { mode: 'initial' | 'fit' } | ({ mode: 'manual' } & Camera);
 export interface GraphLayout {
   width: number;
   height: number;
@@ -53,7 +55,7 @@ export class GraphCamera {
   private readonly world: SVGGElement;
   private readonly onChange?: GraphCameraOptions['onChange'];
   readonly viewport: HTMLElement;
-  private framing: 'initial' | 'fit' | 'manual' = 'initial';
+  private framing: CameraView['mode'] = 'initial';
   private motionFrame?: number;
   private suppress = false;
   private panning = false;
@@ -121,6 +123,31 @@ export class GraphCamera {
   }
   get dragging() {
     return this.panning;
+  }
+
+  capture(): CameraView {
+    if (this.framing !== 'manual') return { mode: this.framing };
+    const { x, y, zoom } = this.current;
+    const entry = this.layout.entry;
+    return {
+      mode: 'manual',
+      x: x + (entry?.x ?? 0) * zoom - this.viewport.clientWidth / 2,
+      y: y + (entry?.y ?? 0) * zoom - this.viewport.clientHeight / 2,
+      zoom,
+    };
+  }
+
+  restore(view: CameraView = { mode: 'initial' }) {
+    this.stopMotion();
+    this.releaseContacts();
+    this.framing = view.mode;
+    if (view.mode !== 'manual') return this.frame();
+    const entry = this.layout.entry;
+    this.apply({
+      x: this.viewport.clientWidth / 2 + view.x - (entry?.x ?? 0) * view.zoom,
+      y: this.viewport.clientHeight / 2 + view.y - (entry?.y ?? 0) * view.zoom,
+      zoom: view.zoom,
+    });
   }
 
   /** 手动操作后更新布局时保持入口在视口内的相对位置。 */
@@ -320,16 +347,23 @@ export class GraphCamera {
     delete this.viewport.dataset.panning;
   };
 
+  private releaseContacts() {
+    // 在自动跟随时，请求可能恰好在按下与松开之间切换。
+    if (this.contacts.size) this.suppress = true;
+    for (const id of this.contacts.keys()) {
+      if (this.viewport.hasPointerCapture?.(id)) this.viewport.releasePointerCapture(id);
+    }
+    this.contacts.clear();
+    this.panning = false;
+    delete this.viewport.dataset.panning;
+  }
+
   destroy() {
     this.events.abort();
     this.stopMotion();
     this.edges.destroy();
     this.resize?.disconnect();
-    for (const id of this.contacts.keys()) {
-      if (this.viewport.hasPointerCapture?.(id)) this.viewport.releasePointerCapture(id);
-    }
-    this.contacts.clear();
-    delete this.viewport.dataset.panning;
+    this.releaseContacts();
     this.viewport.classList.remove('nc-graph-viewport');
   }
 }

@@ -14,6 +14,10 @@ export interface Recording {
   status?: Extract<AgentEvent, { type: 'status' }>;
   warnings?: ReadonlySet<string>;
   requests: Map<string, RecordedRequest>;
+  /** 跨淘汰边界累计，锁定请求时仍能准确提示后来收到的请求数。 */
+  requestCount: number;
+  latestRequestId?: string;
+  discardedRunning: number;
   liveReturns?: {
     sequences: ReadonlySet<number>;
     receivedAt: number;
@@ -21,16 +25,23 @@ export interface Recording {
   };
 }
 
-export const maxVisibleRequests = 24;
-export const maxProjectRequests = 96;
-export const emptyRecording = (): Recording => ({ requests: new Map() });
+export const maxVisibleRequests = 96;
+export const emptyRecording = (): Recording => ({
+  requests: new Map(),
+  requestCount: 0,
+  discardedRunning: 0,
+});
 
 function hasOpenQueueCall(call: Invocation) {
   return !call.exit && (call.node.kind === 'queue' || call.queueAnchor !== undefined);
 }
 
 // Copy each touched request once per batch, even when a whole recorded stream is replayed.
-export function applyEvents(previous: Recording, events: AgentEvent[]): Recording {
+export function applyEvents(
+  previous: Recording,
+  events: AgentEvent[],
+  pinnedId?: string,
+): Recording {
   const next = { ...previous, requests: new Map(previous.requests) };
   const touched = new Set<string>();
   let warnings: Set<string> | undefined;
@@ -51,20 +62,23 @@ export function applyEvents(previous: Recording, events: AgentEvent[]): Recordin
       if (next.requests.has(event.requestId)) continue;
       next.requests.set(event.requestId, { ...event, calls: new Map() });
       touched.add(event.requestId);
-      const all = [...next.requests.values()];
-      const sameRoute = all.filter((item) => item.routeId === event.routeId);
-      const overLimit =
-        sameRoute.length > maxVisibleRequests
-          ? sameRoute
-          : all.length > maxProjectRequests
-            ? all
-            : undefined;
-      // Retire a finished request first so slow parallel requests retain their open calls.
-      if (overLimit) {
-        const finished = overLimit.find(
-          (item) => item.end && ![...item.calls.values()].some(hasOpenQueueCall),
-        );
-        next.requests.delete((finished ?? overLimit[0]).requestId);
+      next.requestCount++;
+      next.latestRequestId = event.requestId;
+      if (next.requests.size > maxVisibleRequests) {
+        // 不淘汰人工锁定的请求。先淘汰最旧的已结束项，避免慢请求被其他并发响应挤掉。
+        let oldest: RecordedRequest | undefined;
+        for (const item of next.requests.values()) {
+          if (item.requestId === pinnedId) continue;
+          oldest ??= item;
+          if (item.end) {
+            oldest = item;
+            break;
+          }
+        }
+        if (oldest) {
+          if (!oldest.end) next.discardedRunning++;
+          next.requests.delete(oldest.requestId);
+        }
       }
       continue;
     }
@@ -83,7 +97,8 @@ export function applyEvents(previous: Recording, events: AgentEvent[]): Recordin
     }
     if (event.type === 'leave') {
       const call = request.calls.get(event.callId);
-      if (call) request.calls.set(call.callId, { ...call, exit: event });
+      if (call && (!call.exit || call.exit.seq < event.seq))
+        request.calls.set(call.callId, { ...call, exit: event });
     }
   }
   return next;
@@ -96,6 +111,7 @@ export interface Activity {
   completed: number;
   errors: number;
   incomplete: number;
+  firstRunningAt?: number;
   lastExit?: Invocation['exit'];
   lastSuccessSeq?: number;
 }
@@ -123,6 +139,8 @@ function addInvocation(
     activity.incomplete++;
   } else {
     activity.running++;
+    if (call.startedAt !== undefined && Number.isFinite(call.startedAt))
+      activity.firstRunningAt = Math.min(activity.firstRunningAt ?? Infinity, call.startedAt);
   }
   if (activity.running) activity.state = 'running';
   else if (activity.errors) activity.state = 'error';
@@ -144,23 +162,47 @@ export function describeCalls(
   const observedEdges = new Map<string, { from: string; to: string }>();
   // null denotes a verified path to the request entry. undefined means ancestry
   // is missing from the stream and cannot be treated as an observed entry edge.
-  const nearestVisible = new Map<string, string | null>();
+  const nearestVisible = new Map<string, string | null | undefined>();
+  // 跨实例事件可能子调用先到。从完整请求反查最近可见父级，逐段缓存，避免深链重复扫描。
+  function ancestorOf(parentId: string | null): string | null | undefined {
+    if (parentId === null) return null;
+    if (nearestVisible.has(parentId)) return nearestVisible.get(parentId);
+    const path: string[] = [];
+    let cursor: string | null = parentId;
+    let ancestor: string | null | undefined;
+    while (cursor !== null) {
+      if (nearestVisible.has(cursor)) {
+        ancestor = nearestVisible.get(cursor);
+        break;
+      }
+      const parent: Invocation | undefined = request?.calls.get(cursor);
+      if (!parent) break;
+      if (!visibleIds || visibleIds.has(parent.node.id)) {
+        ancestor = parent.node.id;
+        nearestVisible.set(cursor, ancestor);
+        break;
+      }
+      // 先标记为未知，隐藏节点形成环时也能终止。
+      nearestVisible.set(cursor, undefined);
+      path.push(cursor);
+      cursor = parent.parentId;
+    }
+    if (cursor === null) ancestor = null;
+    for (const id of path) nearestVisible.set(id, ancestor);
+    return ancestor;
+  }
   const extra = new Map<string, MethodNode>();
   const known = new Set(graph.nodes.map((node) => node.id));
   for (const call of request?.calls.values() ?? []) {
-    const finished = interrupted || Boolean(request?.end && !hasOpenQueueCall(call));
+    const finished =
+      interrupted || Boolean(request?.end && (request.end.incomplete || !hasOpenQueueCall(call)));
     const list = byNode.get(call.node.id) ?? [];
     list.push(call);
     byNode.set(call.node.id, list);
     if (!known.has(call.node.id)) extra.set(call.node.id, call.node);
     addInvocation(nodeStates, call.node.id, call, finished);
-    // Enter events are ordered parent-first by the probe. An absent parent interrupts
-    // this chain; other invocations of the same method cannot supply its missing parent.
-    const ancestor = call.parentId === null ? null : nearestVisible.get(call.parentId);
-    if (visibleIds && !visibleIds.has(call.node.id)) {
-      if (ancestor !== undefined) nearestVisible.set(call.callId, ancestor);
-      continue;
-    }
+    if (visibleIds && !visibleIds.has(call.node.id)) continue;
+    const ancestor = ancestorOf(call.parentId);
     nearestVisible.set(call.callId, call.node.id);
     if (ancestor === null) {
       addInvocation(entryStates, call.node.id, call, finished);

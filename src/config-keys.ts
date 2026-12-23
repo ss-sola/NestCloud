@@ -10,15 +10,10 @@ export const ConfigServiceKeys = {
   /** 注册中心数据在 Redis 中的键前缀 */
   RegistryRedisKeyPrefix: 'RegistryRedisKeyPrefix',
   ServiceMonitorIntervalMs: 'ServiceMonitorIntervalMs',
-  ServiceMonitorStaticTargets: 'ServiceMonitorStaticTargets',
   TraceLogEnabled: 'TraceLogEnabled',
   TraceLogLokiUrl: 'TraceLogLokiUrl',
   CallGraphEnabled: 'CallGraphEnabled',
-  CallGraphProbeEnabled: 'CallGraphProbeEnabled',
-  CallGraphProbeToken: 'CallGraphProbeToken',
-  CallGraphProjects: 'CallGraphProjects',
   CallGraphMaxCallsPerRequest: 'CallGraphMaxCallsPerRequest',
   CallGraphMaxSnapshotValuesPerCall: 'CallGraphMaxSnapshotValuesPerCall',
   CallGraphSessionTimeoutMs: 'CallGraphSessionTimeoutMs',
-  CallGraphAnalysisIdleMs: 'CallGraphAnalysisIdleMs',
 } as const;

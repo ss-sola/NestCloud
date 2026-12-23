@@ -30,7 +30,6 @@ WORKDIR /app
 COPY --from=registry-build /build/NestCloud/node_modules ./node_modules
 COPY --from=registry-build /build/NestCloud/dist ./dist
 COPY --from=registry-build /build/NestCloud/public ./public
-COPY --from=registry-build /build/NestCloud/runtime ./runtime
 COPY --from=registry-build /build/NestCloud/package.json ./
 RUN chown node:node /app
 USER node

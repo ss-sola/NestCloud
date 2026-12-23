@@ -18,4 +18,4 @@
 
 网络恢复后在同一个构建器重试，核对 `resolved`、`reused`、`downloaded` 与最终退出码。多个构建会等待同一把缓存锁，避免并发启动重复构建。不能用 Windows 生成的 `node_modules` 覆盖 Linux 运行依赖。
 
-最终镜像需验证 `dist/main.js`、`public/js/`、`runtime/call-graph/` 以及生产依赖。用隔离项目验证一次真实 HTTP 调用、事件订阅与探针停止，确保开发依赖裁剪后仍可运行。
+最终镜像需验证 `dist/main.js`、`public/js/` 和生产依赖。用隔离环境验证原实例的真实 HTTP 调用、事件订阅与停止监听，确保开发依赖裁剪后仍可运行。

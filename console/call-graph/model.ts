@@ -1,10 +1,10 @@
-import { buildCallBranches, httpEntryId } from './apiCallBranches.js';
+import { buildCallBranches, httpEntryId, type Topology } from './apiCallBranches.js';
 import { isAnonymousMethod, projectMethodGraph } from './apiCallProjection.js';
 import { describeCalls, edgeKey, layoutMethods, type RecordedRequest } from './apiCallTrace.js';
 import type { MethodGraph, MethodNode } from './types.js';
 
 export const entry: MethodNode = { id: httpEntryId, name: 'HTTP 入口', file: '', line: 0 };
-export type Topology = Pick<MethodGraph, 'roots' | 'nodes' | 'edges'>;
+export type { Topology } from './apiCallBranches.js';
 export type DiagramView = ReturnType<MethodModel['project']>;
 export type MethodLayout = ReturnType<typeof layoutMethods>;
 export type Position = MethodLayout['positions'] extends Map<string, infer P> ? P : never;
@@ -20,7 +20,8 @@ export function sameMethods(a: MethodNode[], b: MethodNode[]) {
           node.name === other.name &&
           node.file === other.file &&
           node.line === other.line &&
-          node.kind === other.kind)
+          node.kind === other.kind &&
+          node.service === other.service)
       );
     })
   );
@@ -29,7 +30,8 @@ export function sameMethods(a: MethodNode[], b: MethodNode[]) {
 export function sameTopology(a: Topology, b: Topology) {
   return (
     a === b ||
-    (a.edges.length === b.edges.length &&
+    (a.entryService === b.entryService &&
+      a.edges.length === b.edges.length &&
       a.roots.length === b.roots.length &&
       sameMethods(a.nodes, b.nodes) &&
       a.edges.every((edge, i) => edge.from === b.edges[i].from && edge.to === b.edges[i].to) &&
@@ -54,7 +56,7 @@ export class MethodModel {
   readonly known: Set<string>;
   private readonly named: MethodNode[];
   private projection?: { ids: Set<string>; graph: MethodGraph; staticEdges: Set<string> };
-  showExtras = false;
+  showExtras = true;
   filters = defaultFilters();
 
   constructor(graph: MethodGraph) {
@@ -81,10 +83,15 @@ export class MethodModel {
     const runtimeFilter = request && (hideUnexecuted || threshold > 0);
     const supplemental = new Map<string, MethodNode>();
     const queue = new Map<string, MethodNode>();
+    const sources = new Map<string, string>();
     for (const { node, exit, queueAnchor } of request?.calls.values() ?? []) {
       if (runtimeFilter)
         durations.set(node.id, Math.max(durations.get(node.id) ?? 0, exit?.durationMs ?? Infinity));
-      if (this.known.has(node.id) || isAnonymousMethod(node)) continue;
+      if (this.known.has(node.id)) {
+        if (node.service) sources.set(node.id, node.service);
+        continue;
+      }
+      if (isAnonymousMethod(node)) continue;
       if (node.kind || queueAnchor) queue.set(node.id, node);
       else supplemental.set(node.id, node);
     }
@@ -92,14 +99,22 @@ export class MethodModel {
     const extras = this.named.length ? supplemental.size : 0;
     const additional = [...queue.values()];
     if (this.showExtras || !this.named.length) additional.push(...supplemental.values());
-    const candidates = [...this.named, ...additional];
+    const named = sources.size
+      ? this.named.map((node) =>
+          sources.has(node.id) && sources.get(node.id) !== node.service
+            ? { ...node, service: sources.get(node.id) }
+            : node,
+        )
+      : this.named;
+    const candidates = [...named, ...additional];
     const automatic = new Set<string>();
     const visible = new Set<string>();
     for (const node of candidates) {
       const duration = durations.get(node.id);
       const hiddenByRuntime =
         runtimeFilter && (duration === undefined ? hideUnexecuted : duration < threshold);
-      if ((hideStatic && node.computationOnly) || hiddenByRuntime) automatic.add(node.id);
+      if ((hideStatic && node.computationOnly && this.known.has(node.id)) || hiddenByRuntime)
+        automatic.add(node.id);
       else if (!excluded.has(node.id)) visible.add(node.id);
     }
     const { graph, staticEdges } = this.projectedStatic(visible);
@@ -108,9 +123,11 @@ export class MethodModel {
     for (const [key, edge] of observed.observedEdges) if (!edges.has(key)) edges.set(key, edge);
     const roots = new Set([...graph.roots, ...observed.entryStates.keys()]);
     const topology: Topology = {
-      nodes: [...graph.nodes, ...additional.filter((node) => visible.has(node.id))],
+      entryService: request?.service,
+      nodes: candidates.filter((node) => visible.has(node.id)),
       edges: [...edges.values()],
       roots: [...roots],
+      runtimeIds: new Set(additional.map((node) => node.id)),
     };
     return {
       candidates,
@@ -130,7 +147,10 @@ export function layoutView(
   collapsed: ReadonlySet<string>,
   compactWidth?: number,
 ) {
-  const branches = buildCallBranches(view.topology, entry, collapsed);
+  const root = view.topology.entryService
+    ? { ...entry, service: view.topology.entryService }
+    : entry;
+  const branches = buildCallBranches(view.topology, root, collapsed);
   // 真实请求可能跨过静态中间节点，已有父级的位置仍按静态结构排列。
   const preferred = branches.edges.filter((edge) => view.staticEdges.has(edgeKey(edge)));
   const placed = new Set(preferred.map((edge) => edge.to));

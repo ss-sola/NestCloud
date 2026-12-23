@@ -4,7 +4,6 @@ import { NestFactory } from '@nestjs/core';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ControlPlaneSessionController } from '../config-center/controller/control-plane-session.controller';
-import { ObservabilitySessionController } from '../config-center/controller/observability-session.controller';
 import {
   ControlPlaneAuthGuard,
   type ControlPlaneSessionRequest,
@@ -48,29 +47,20 @@ class TestLogsController {
 }
 
 @Module({
-  controllers: [
-    ControlPlaneSessionController,
-    ObservabilitySessionController,
-    TestGraphController,
-    TestLogsController,
-  ],
+  controllers: [ControlPlaneSessionController, TestGraphController, TestLogsController],
 })
 class TestModule {}
 
 describe('可观测性会话', () => {
   let app: INestApplication;
   const admin = 'a'.repeat(48);
-  const probe = 'p'.repeat(48);
   const originHeader = { 'Sec-Fetch-Site': 'same-origin' };
   const authPath = '/public/api/control-plane/session';
-  const probePath = '/public/api/observability/probe-session';
   const graph = '/public/api/call-graph';
   const logs = '/public/api/trace-logs/sources';
 
   beforeEach(async () => {
     vi.stubEnv('ControlPlaneToken', admin);
-    vi.stubEnv('CallGraphProbeToken', probe);
-    vi.stubEnv('CallGraphProbeEnabled', 'true');
     app = await NestFactory.create(TestModule, { logger: false });
     app.setGlobalPrefix('public/api');
     app.use(createRedisSession({ secret: 'testing-observability-sessions-only', ttlMs: 60000 }));
@@ -118,7 +108,7 @@ describe('可观测性会话', () => {
       .expect(403);
   });
 
-  it('校验独立探针令牌，限定当前会话，并在令牌轮换后重新授权', async () => {
+  it('已登录的控制台直接监听，两个独立会话的归属不同', async () => {
     const a = await signIn();
     const b = await signIn();
     const first = await a
@@ -131,13 +121,6 @@ describe('可观测性会话', () => {
       .expect(200);
     expect(first.body.owner).toBeTruthy();
     expect(second.body.owner).not.toBe(first.body.owner);
-    await a
-      .post(graph + '/start')
-      .set(originHeader)
-      .expect('X-Probe-Authorization', 'required')
-      .expect(403);
-    await a.post(probePath).set(originHeader).set('X-Call-Graph-Token', admin).expect(403);
-    await a.post(probePath).set(originHeader).set('X-Call-Graph-Token', probe).expect(204);
     const started = await a
       .post(graph + '/start')
       .set(originHeader)
@@ -146,28 +129,20 @@ describe('可观测性会话', () => {
     await a
       .get(graph + '/events')
       .set(originHeader)
+      .expect('Cache-Control', 'no-store')
       .expect(200);
-    await b
-      .get(graph + '/events')
-      .set(originHeader)
-      .expect(403);
-    await b
+    await a
       .post(graph + '/stop')
       .set(originHeader)
-      .expect(403);
-    vi.stubEnv('CallGraphProbeToken', 'b'.repeat(48));
+      .expect(201);
+    await b
+      .post(graph + '/start')
+      .set('Sec-Fetch-Site', 'cross-site')
+      .expect(401);
+    vi.stubEnv('CallGraphEnabled', 'false');
     await a
-      .get(graph + '/events')
+      .post(graph + '/start')
       .set(originHeader)
       .expect(403);
-  });
-
-  it('探针默认关闭，拒绝复用控制面令牌', async () => {
-    const client = await signIn();
-    vi.stubEnv('CallGraphProbeEnabled', undefined);
-    await client.post(probePath).set(originHeader).set('X-Call-Graph-Token', probe).expect(403);
-    vi.stubEnv('CallGraphProbeEnabled', 'true');
-    vi.stubEnv('CallGraphProbeToken', admin);
-    await client.post(probePath).set(originHeader).set('X-Call-Graph-Token', admin).expect(403);
   });
 });
