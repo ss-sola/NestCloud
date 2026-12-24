@@ -2,7 +2,12 @@ import { HttpStatus, Injectable, Logger, OnModuleDestroy } from '@nestjs/common'
 import { getConfig, ProjectException } from '@nest-cloud/sdk';
 import { MemoryRegistryStore, RedisRegistryStore } from './registry.store';
 import { ResilientRegistryStore, type RegistryBackend } from './resilient-registry.store';
-import { RegistryRegistration, RegistryServiceQuery, RegistryWeightChange } from './registry.types';
+import type {
+  RegistryInstance,
+  RegistryRegistration,
+  RegistryServiceQuery,
+  RegistryWeightChange,
+} from './registry.types';
 import { CLEAR_TIMEOUT, DEFAULT_AUDIT_LIMIT, DEFAULT_REDIS_PREFIX } from './registry.constants';
 import { ConfigServiceKeys } from '../config-keys';
 
@@ -10,6 +15,7 @@ import { ConfigServiceKeys } from '../config-keys';
 export class RegistryService implements OnModuleDestroy {
   private readonly logger: Logger = new Logger(RegistryService.name);
   private readonly store: RegistryBackend;
+  private readingInstances?: Promise<ReadonlyMap<string, RegistryInstance>>;
 
   constructor() {
     const redisUrl = getConfig<string>(ConfigServiceKeys.RegistryRedisUrl, '', false);
@@ -83,6 +89,24 @@ export class RegistryService implements OnModuleDestroy {
   // 手动清理默认采用和定时清理相同的租约期限。
   cleanup(timeout = CLEAR_TIMEOUT) {
     return this.store.cleanup(timeout);
+  }
+
+  /** 共享并发中的注册表读取，不缓存完成结果。被暂停分流的实例仍需监控。 */
+  activeInstances() {
+    this.readingInstances ??= this.store
+      .getAllInstances()
+      .then((instances) => {
+        const cutoff = Date.now() - CLEAR_TIMEOUT;
+        const active = new Map<string, RegistryInstance>();
+        for (const item of instances) {
+          if (item.lastHeartbeat >= cutoff) active.set(item.id, item);
+        }
+        return active;
+      })
+      .finally(() => {
+        this.readingInstances = undefined;
+      });
+    return this.readingInstances;
   }
 
   getAll() {

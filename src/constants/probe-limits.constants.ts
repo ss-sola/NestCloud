@@ -14,7 +14,6 @@ export const CALL_GRAPH_LIMITS = {
   maxSubscriberBacklogBytes: 16 * 1024 * 1024,
   heartbeatMs: 15_000,
   streams: 4,
-  projectId: /^[a-z\d][a-z\d._-]{0,79}(?![\s\S])/i,
   routeIdLength: 2048,
   filterId: /^\S{1,256}(?![\s\S])/,
 } as const;

@@ -57,6 +57,14 @@ it('入口支持直达和回退，快速跳转和旧页面加载失败都不覆�
   expect(stopRegistry).toHaveBeenCalledOnce();
   expect(document.title).toContain('接口调用图');
 
+  go('#monitor?service=' + encodeURIComponent('订单 + 结算'));
+  await vi.waitFor(() => expect(calls.monitor).toHaveBeenLastCalledWith('订单 + 结算'));
+  go('#monitor?service=product-service');
+  await vi.waitFor(() => expect(calls.monitor).toHaveBeenLastCalledWith('product-service'));
+  go('#call-graph?service=product-service');
+  await vi.waitFor(() => expect(calls.graph).toHaveBeenLastCalledWith('product-service'));
+  expect(document.title).toContain('接口调用图');
+
   const toggle = document.querySelector<HTMLButtonElement>('#sidebarToggle')!;
   const sidebar = document.querySelector('.sidebar')!;
   toggle.click();

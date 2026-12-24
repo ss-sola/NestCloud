@@ -15,7 +15,7 @@ import { CALL_GRAPH_LIMITS, LIVE_MODES } from '../constants/probe-limits.constan
 
 export class ProjectForm {
   @IsString()
-  @Matches(CALL_GRAPH_LIMITS.projectId, { message: '服务标识格式无效' })
+  @Matches(LIVE_WIRE.serviceName, { message: '服务标识格式无效' })
   project!: string;
 
   @IsOptional()

@@ -77,7 +77,7 @@ function fixture(options: Partial<ProjectCatalog> = {}, routes = [first, second]
         ],
       },
       {
-        id: 'config-service',
+        id: 'NestCloud',
         name: 'NestCloud（自身）',
         instances: [{ id: 'self', name: '当前实例' }],
       },
@@ -345,17 +345,15 @@ it('服务与实例切换时自动获取接口，搜索和分页仅影响候选�
   expect(document.querySelectorAll('.cg-route')).toHaveLength(50);
   click('[data-more]');
   expect(document.querySelectorAll('.cg-route')).toHaveLength(52);
-  change('[data-project]', 'config-service');
+  change('[data-project]', 'NestCloud');
   await vi.waitFor(() => expect(get('[data-catalog]').hidden).toBe(false));
   change('[data-instance]', 'self');
   await vi.waitFor(() => expect(get('[data-catalog]').hidden).toBe(false));
-  expect(server.scans.at(-1)).toEqual({ project: 'config-service', instanceId: 'self' });
+  expect(server.scans.at(-1)).toEqual({ project: 'NestCloud', instanceId: 'self' });
   change('[data-search]', 'POST version', 'input');
   expect(document.querySelectorAll('.cg-route')).toHaveLength(1);
   await choose('POST');
-  expect(server.graphs).toEqual([
-    { project: 'config-service', instanceId: 'self', routeId: second.id },
-  ]);
+  expect(server.graphs).toEqual([{ project: 'NestCloud', instanceId: 'self', routeId: second.id }]);
   expect(server.starts).toHaveLength(0);
   expect(get('[data-project-name]').textContent).toContain('NestCloud（自身）');
   const diagram = get('.cg-diagram');
@@ -748,4 +746,25 @@ it('不读取业务会话的服务隐藏用户筛选，切换到业务服务后�
       traceId: 'abcd',
     }),
   );
+});
+
+it('注册中心跳转后只扫描指定服务，不会先加载默认服务', async () => {
+  const server = fixture();
+  cleanup = await initCallGraphUI('NestCloud');
+  await vi.waitFor(() => expect(server.scans).toEqual([{ project: 'NestCloud' }]));
+  expect(get<HTMLSelectElement>('[data-project]').value).toBe('NestCloud');
+});
+
+it('指定服务离线时给出提示，手动选择其他在线服务后可正常扫描', async () => {
+  const server = fixture();
+  cleanup = await initCallGraphUI('offline-orders');
+  await vi.waitFor(() =>
+    expect(get('[data-project-loading]').textContent).toContain(
+      'offline-orders 尚未接入监控或已离线',
+    ),
+  );
+  expect(server.scans).toEqual([]);
+  expect(get<HTMLSelectElement>('[data-project]').value).toBe('');
+  change('[data-project]', 'gateway-service');
+  await vi.waitFor(() => expect(server.scans).toEqual([{ project: 'gateway-service' }]));
 });

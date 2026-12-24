@@ -37,7 +37,7 @@ pnpm start:prod
 - [集中日志](http://localhost:3001/public/#trace-log) 支持在浏览器内导入 V1 日志文件。设置 `TraceLogLokiUrl` 后可按时间范围查询所有 V1 来源，选择来源即可筛选。[接入与查询](docs/trace-log/README.md)
 - [接口调用图](http://localhost:3001/public/#call-graph) 选择已在线的 NestCloud 自身或 SolaCloud 服务及接口，默认捕获下一次请求。连续监听可跟随最新请求或锁定一条请求查看实时调用、入参和耗时。[运行条件和配置](docs/call-graph/实现逻辑.md)
 
-在线日志与实时监听使用[控制台会话](docs/project/部署与可观测性.md#控制面鉴权)。两个页面沿用同一入口和端口。
+服务监控通过 SDK 主动上报，连接本身免认证。管理端的服务监控、在线日志与实时监听使用[控制台会话](docs/project/部署与可观测性.md#控制面鉴权)。两个页面沿用同一入口和端口。
 
 ## Docker 打包
 

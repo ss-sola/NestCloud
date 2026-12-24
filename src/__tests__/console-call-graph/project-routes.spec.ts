@@ -31,7 +31,7 @@ const request = (
 });
 
 it('切换实例或服务时视为不同监听对象', () => {
-  const target = { project: 'config-service', routeId: first.id };
+  const target = { project: 'NestCloud', routeId: first.id };
   expect(sameTarget(target, { ...target })).toBe(true);
   expect(sameTarget(target, { ...target, instanceId: 'one' })).toBe(false);
   expect(sameTarget(target, { ...target, project: 'gateway-service' })).toBe(false);

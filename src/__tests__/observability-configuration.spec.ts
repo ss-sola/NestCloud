@@ -2,6 +2,7 @@ import { validateConfig } from '@nest-cloud/sdk';
 import { parse } from 'dotenv';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { CONFIG_SERVICE_NAME } from '../config.constants';
 import { ConfigServiceConfig } from '../validate.config';
 
 const example = parse(readFileSync('.env.example'));
@@ -13,6 +14,11 @@ beforeEach(() => {
   vi.stubEnv('RegistryUrl', undefined);
 });
 afterEach(() => vi.unstubAllEnvs());
+
+it('部署示例与本地监控使用同一服务名 NestCloud', () => {
+  expect(CONFIG_SERVICE_NAME).toBe('NestCloud');
+  expect(validate({}).ServiceName).toBe(CONFIG_SERVICE_NAME);
+});
 
 it('部署示例无需项目路径即可启动，默认按需监听五分钟', () => {
   const config = validate({});

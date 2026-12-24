@@ -46,8 +46,21 @@ class TestLogsController {
   }
 }
 
+@Controller('registry')
+class TestMonitorController {
+  @Get('monitor')
+  monitor() {
+    return { list: [] };
+  }
+}
+
 @Module({
-  controllers: [ControlPlaneSessionController, TestGraphController, TestLogsController],
+  controllers: [
+    ControlPlaneSessionController,
+    TestGraphController,
+    TestLogsController,
+    TestMonitorController,
+  ],
 })
 class TestModule {}
 
@@ -106,6 +119,28 @@ describe('可观测性会话', () => {
       .post(graph + '/scan')
       .set(originHeader)
       .expect(403);
+  });
+
+  it('监控通道无需认证，读取监控仍校验已登录会话或原有 API 凭据', async () => {
+    const path = '/public/api/registry/monitor';
+    const http = request(app.getHttpServer());
+    await http.get(path).expect(401);
+    const client = await signIn();
+    await client.get(path).set(originHeader).expect('Cache-Control', 'no-store').expect(200);
+    await client.get(path).set('Sec-Fetch-Site', 'cross-site').expect(401);
+    await http
+      .get(path)
+      .set('Authorization', 'Bearer ' + admin)
+      .expect(200);
+    const noToken = await NestFactory.create(TestModule, { logger: false });
+    try {
+      noToken.useGlobalGuards(new ObservabilityGuard());
+      await noToken.init();
+      await request(noToken.getHttpServer()).get('/registry/monitor').expect(403);
+      await request(noToken.getHttpServer()).get('/call-graph/projects').expect(403);
+    } finally {
+      await noToken.close();
+    }
   });
 
   it('已登录的控制台直接监听，两个独立会话的归属不同', async () => {

@@ -56,7 +56,11 @@ export class RoutePicker {
   private limit = pageSize;
   private recovery?: ActiveSession;
 
-  constructor(root: HTMLElement, handlers: PickerEvents) {
+  constructor(
+    root: HTMLElement,
+    handlers: PickerEvents,
+    private requestedService?: string,
+  ) {
     this.root = root;
     this.handlers = handlers;
     this.projects = this.find('project');
@@ -68,7 +72,10 @@ export class RoutePicker {
     this.trigger = this.find('switch');
     this.loading = this.find('project-loading');
     this.feedback = this.find('scan-error');
-    this.projects.onchange = () => this.changeService();
+    this.projects.onchange = () => {
+      this.requestedService = undefined;
+      this.changeService();
+    };
     this.instances.onchange = () => void this.scan();
     this.search.oninput = () => {
       this.limit = pageSize;
@@ -132,8 +139,15 @@ export class RoutePicker {
         return;
       }
       this.projects.disabled = false;
-      const desired = this.recovery?.project ?? previous;
+      const desired = this.recovery?.project ?? (this.requestedService || previous);
       if (this.options.some((item) => item.id === desired)) this.projects.value = desired;
+      else if (this.requestedService && !this.recovery) {
+        this.projects.selectedIndex = -1;
+        this.loading.textContent =
+          this.requestedService + ' 尚未接入监控或已离线，请刷新或选择其他服务。';
+        return;
+      }
+      this.requestedService = undefined;
       this.changeService(this.recovery?.instanceId ?? instance);
     } catch (cause) {
       if (!signal.aborted) this.showError(cause);

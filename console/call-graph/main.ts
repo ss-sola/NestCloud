@@ -43,7 +43,7 @@ class CallGraphPage {
   private warnings: string[] = [];
   private priorState?: string;
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, service?: string) {
     this.root = root;
     this.graphHost = this.find('graph');
     this.probeButton = this.find('probe');
@@ -57,10 +57,14 @@ class CallGraphPage {
     this.trace = this.find('trace-input');
     this.user = this.find('user-input');
     this.requests = new RequestList(root, this.probe, () => this.render());
-    this.picker = new RoutePicker(root, {
-      select: (selection) => void this.select(selection),
-      restore: (session) => this.recover(session),
-    });
+    this.picker = new RoutePicker(
+      root,
+      {
+        select: (selection) => void this.select(selection),
+        restore: (session) => this.recover(session),
+      },
+      service,
+    );
     this.find('listen').onsubmit = (event) => {
       event.preventDefault();
       void this.toggleListener();
@@ -312,13 +316,13 @@ class CallGraphPage {
   }
 }
 
-export async function initCallGraphUI(): Promise<() => void> {
+export async function initCallGraphUI(service?: string): Promise<() => void> {
   const response = await fetch('./html/call-graph.html');
   if (!response.ok) throw new Error('无法加载接口调用图');
   const template = document.createElement('template');
   template.innerHTML = await response.text();
   const container = document.querySelector<HTMLElement>('.main-content')!;
   container.replaceChildren(template.content);
-  const page = new CallGraphPage(container.querySelector<HTMLElement>('.nc-call-graph')!);
+  const page = new CallGraphPage(container.querySelector<HTMLElement>('.nc-call-graph')!, service);
   return () => page.dispose();
 }

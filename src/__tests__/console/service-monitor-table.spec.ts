@@ -38,7 +38,7 @@ function loadTable() {
 describe('服务监控列表', () => {
   it('表格和筛选项按 NestCloud 显示与排序，保留原服务标识进行筛选', async () => {
     const { formatMonitorName, compareMonitorNames, getMonitorTablePage } = await loadTable();
-    const self = { ...rows[0], name: 'config-service' };
+    const self = { ...rows[0], name: 'NestCloud' };
     const items = [self, rows[2]];
     const options = { ...settings, sort: 'name' as const, direction: 'ascending' as const };
     const names = ['gateway-service', 'NestCloud'];
@@ -51,9 +51,7 @@ describe('服务监控列表', () => {
     expect(
       getMonitorTablePage(items, options).rows.map((row) => formatMonitorName(row.name)),
     ).toEqual(names);
-    expect(getMonitorTablePage(items, { ...options, service: 'config-service' }).rows).toEqual([
-      self,
-    ]);
+    expect(getMonitorTablePage(items, { ...options, service: 'NestCloud' }).rows).toEqual([self]);
   });
 
   it('按数值排序并分组筛选，零值保留且缺失值排在最后', async () => {

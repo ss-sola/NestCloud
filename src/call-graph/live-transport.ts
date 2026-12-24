@@ -1,20 +1,19 @@
 import {
   LIVE_WIRE,
   PROCESS_METRICS_LIMITS,
-  liveProof,
   type LiveIdentity,
   type LiveWatch,
   type LiveCatalog,
   type LiveEvent,
   type ProcessMetricsAddress,
 } from '@nest-cloud/sdk';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Server, IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
 
 export interface LivePeer {
   identity: LiveIdentity;
+  local?: boolean;
   catalog: LiveCatalog;
   monitorAddress?: ProcessMetricsAddress;
   arm(rule: LiveWatch, key: string): Promise<void>;
@@ -30,6 +29,7 @@ type Attach = (peer: LivePeer) => {
 };
 interface LiveTransportOptions {
   attach: Attach;
+  accepts: (identity: LiveIdentity) => Promise<boolean>;
   monitorIntervalMs?: number;
   callGraphEnabled: boolean;
 }
@@ -41,7 +41,15 @@ const maxPeers = 128;
 function validIdentity(item: LiveIdentity | undefined): item is LiveIdentity {
   return (
     !!item &&
-    LIVE_WIRE.services.some((service) => service === item.service) &&
+    typeof item.service === 'string' &&
+    LIVE_WIRE.serviceName.test(item.service) &&
+    (item.proxy === undefined || typeof item.proxy === 'boolean') &&
+    (item.registryId === undefined ||
+      (typeof item.registryId === 'string' && /^\P{Cc}{1,512}$/u.test(item.registryId))) &&
+    (item.leaseId === undefined ||
+      (item.registryId !== undefined &&
+        typeof item.leaseId === 'string' &&
+        /^\P{Cc}{1,128}$/u.test(item.leaseId))) &&
     typeof item.instanceId === 'string' &&
     idPattern.test(item.instanceId) &&
     typeof item.name === 'string' &&
@@ -109,7 +117,6 @@ export class LiveTransport {
       return;
     }
     if (
-      !this.token ||
       req.url !== LIVE_WIRE.path ||
       req.headers.origin ||
       req.headers.cookie ||
@@ -123,7 +130,6 @@ export class LiveTransport {
 
   constructor(
     private readonly http: Server,
-    private readonly token: string,
     private readonly options: LiveTransportOptions,
   ) {
     this.http.on('upgrade', this.upgrade);
@@ -136,7 +142,7 @@ export class LiveTransport {
   }
 
   private connect(socket: WebSocket) {
-    const challenge = randomBytes(32).toString('hex');
+    let checking = false;
     const pending = new Map<string, PendingAck>();
     const handshake = setTimeout(() => socket.terminate(), LIVE_WIRE.handshakeMs);
     handshake.unref();
@@ -171,8 +177,9 @@ export class LiveTransport {
       for (const id of pending.keys()) settle(id, false);
       connection?.detach();
     });
-    socket.on('message', (raw, binary) => {
+    socket.on('message', async (raw, binary) => {
       if (
+        checking ||
         binary ||
         !Buffer.isBuffer(raw) ||
         (!identity && raw.length > 4096) ||
@@ -187,20 +194,18 @@ export class LiveTransport {
           if (
             frame.type !== 'hello' ||
             frame.version !== LIVE_WIRE.version ||
-            !validIdentity(frame.identity) ||
-            typeof frame.nonce !== 'string' ||
-            !LIVE_WIRE.nonce.test(frame.nonce) ||
-            typeof frame.proof !== 'string' ||
-            !LIVE_WIRE.nonce.test(frame.proof)
+            !validIdentity(frame.identity)
           )
             return socket.terminate();
-          const expected = liveProof(this.token, 'service', challenge, frame.nonce, frame.identity);
-          if (!timingSafeEqual(Buffer.from(expected), Buffer.from(frame.proof)))
+          const candidate: LiveIdentity = frame.identity;
+          checking = true;
+          if (!(await this.options.accepts(candidate)) || socket.readyState !== WebSocket.OPEN)
             return socket.terminate();
-          identity = frame.identity as LiveIdentity;
+          checking = false;
+          identity = candidate;
           send({
             type: 'ready',
-            proof: liveProof(this.token, 'hub', challenge, frame.nonce, identity),
+            version: LIVE_WIRE.version,
             monitorIntervalMs: this.options.monitorIntervalMs,
             callGraphEnabled: this.options.callGraphEnabled,
           });
@@ -242,7 +247,7 @@ export class LiveTransport {
           lastPong = Date.now();
           return;
         }
-        // 不依赖调用图会话 ID，指标只能归属当前已认证的连接。
+        // 不依赖调用图会话 ID，指标只能归属当前连接。
         if (frame.type === 'metrics') {
           if (raw.length <= PROCESS_METRICS_LIMITS.maxFrameBytes)
             connection.metrics?.(frame.metrics);
@@ -258,6 +263,5 @@ export class LiveTransport {
         socket.terminate();
       }
     });
-    send({ type: 'challenge', challenge });
   }
 }
