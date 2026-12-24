@@ -7,12 +7,25 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  Matches,
+  IsUUID,
   Max,
   Min,
   ValidateIf,
 } from 'class-validator';
 
-export class RegisterInstanceForm {
+export class BootIdentityForm {
+  // 启动时间（微秒）和随机标识共同确定进程顺序。
+  @Matches(/^\d{16}-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/)
+  bootId!: string;
+}
+
+export class LeaseForm extends BootIdentityForm {
+  @IsUUID()
+  leaseId!: string;
+}
+
+export class RegisterInstanceForm extends BootIdentityForm {
   @IsString()
   @IsNotEmpty()
   id!: string;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RedisRegistryStore } from '../../registry-center/registry.store';
+import { RedisRegistryStore, StaleRegistrationError } from '../../registry-center/registry.store';
 import {
   EXPIRE_REGISTRY_LEASE,
   WRITE_REGISTRY_LEASE,
@@ -21,6 +21,8 @@ const redis = vi.hoisted(() => ({
 vi.mock('@redis/client', () => ({ createClient: () => redis }));
 
 const lease = {
+  bootId: 'a',
+  leaseId: 'legacy',
   id: 'worker-1',
   name: 'worker',
   host: 'localhost',
@@ -65,7 +67,10 @@ describe('Redis registry leases', () => {
     redis.hGet.mockResolvedValueOnce(observed).mockResolvedValueOnce(null);
     redis.eval.mockResolvedValueOnce(0);
 
-    await expect(store.heartbeat(lease.id)).resolves.toEqual({ success: false });
+    await expect(store.heartbeat(lease.id, lease.leaseId, lease.bootId)).resolves.toEqual({
+      success: false,
+      reason: 'missing',
+    });
     expect(redis.eval).toHaveBeenCalledTimes(1);
     expect(redis.hIncrBy).toHaveBeenCalledWith('test:metrics', 'heartbeatFailureCount', 1);
   });
@@ -80,7 +85,9 @@ describe('Redis registry leases', () => {
     redis.hGet.mockResolvedValueOnce(observed).mockResolvedValueOnce(JSON.stringify(updated));
     redis.eval.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
 
-    await expect(store.heartbeat(lease.id)).resolves.toEqual({ success: true });
+    await expect(store.heartbeat(lease.id, lease.leaseId, lease.bootId)).resolves.toEqual({
+      success: true,
+    });
     expect(redis.eval).toHaveBeenLastCalledWith(WRITE_REGISTRY_LEASE, {
       keys: ['test:instances'],
       arguments: [
@@ -114,7 +121,9 @@ describe('Redis registry leases', () => {
       weight: 100,
     });
     expect(summary.instances[0]).not.toHaveProperty('heartbeatInterval');
-    await expect(store.heartbeat(lease.id)).resolves.toEqual({ success: true });
+    await expect(store.heartbeat(lease.id, lease.leaseId, lease.bootId)).resolves.toEqual({
+      success: true,
+    });
     expect(redis.eval).toHaveBeenCalledExactlyOnceWith(WRITE_REGISTRY_LEASE, {
       keys: ['test:instances'],
       arguments: [
@@ -207,7 +216,7 @@ describe('Redis registry leases', () => {
       store.register({ ...lease, port: 3401 }),
     ]);
 
-    expect(await store.heartbeat(lease.id)).toEqual({ success: true });
+    expect(await store.heartbeat(lease.id, lease.leaseId, lease.bootId)).toEqual({ success: true });
     expect(await store.getService(lease.name)).toEqual([]);
     expect(await store.getAll()).toEqual({});
     expect(await store.getServiceSummaries()).toMatchObject([
@@ -255,5 +264,69 @@ describe('Redis registry leases', () => {
     await expect(
       store.setWeight({ id: lease.id, leaseId: 'different-lease', weight: 1 }),
     ).resolves.toBe('stale-lease');
+  });
+
+  it('CAS 冲突重读后，旧心跳、注销和恢复写入都不能覆盖接管者', async () => {
+    const next = JSON.stringify({ ...lease, bootId: 'b', leaseId: 'other' });
+    redis.hGet.mockResolvedValueOnce(observed).mockResolvedValue(next);
+    redis.eval.mockResolvedValue(0);
+    expect(await store.heartbeat(lease.id, lease.leaseId, lease.bootId)).toEqual({
+      success: false,
+      reason: 'stale-lease',
+    });
+    expect(await store.unregister(lease.id, lease.leaseId, lease.bootId)).toBe(false);
+    const local = {
+      ...lease,
+      lastHeartbeat: 61000,
+      disabled: true as const,
+      availabilityUpdatedAt: 61000,
+    };
+    for (const registeredAt of [undefined, 61000]) {
+      await store.reconcile({
+        kind: 'update',
+        instance: local,
+        registeredAt,
+        availabilityChanged: true,
+      });
+    }
+    await expect(store.register(lease)).rejects.toThrow(StaleRegistrationError);
+    expect(redis.eval).toHaveBeenCalledTimes(1);
+  });
+
+  it('超时未清理时 Redis 拒绝续约和发现', async () => {
+    vi.setSystemTime(181001);
+    redis.hGet.mockResolvedValue(observed);
+    redis.hVals.mockResolvedValue([observed]);
+    expect(await store.heartbeat(lease.id, lease.leaseId, lease.bootId)).toEqual({
+      success: false,
+      reason: 'expired',
+    });
+    expect(await store.getAll()).toEqual({});
+    expect(await store.getService(lease.name)).toEqual([]);
+    expect(redis.eval).not.toHaveBeenCalled();
+  });
+
+  it('两份降级注册按启动顺序收敛，新进程不继承旧租约的流量状态', async () => {
+    let row = JSON.stringify({ ...lease, disabled: true, weight: 0, lastHeartbeat: 61000 });
+    redis.hGet.mockImplementation(async () => row);
+    redis.eval.mockImplementation(async (_script, { arguments: args }) => {
+      if (row !== args[1]) return 0;
+      row = args[2];
+      return 1;
+    });
+    const next = { ...lease, bootId: 'b', leaseId: 'new', lastHeartbeat: 60000, weight: 100 };
+    await store.reconcile({
+      kind: 'update',
+      instance: next,
+      registeredAt: 60000,
+      availabilityChanged: false,
+    });
+    await store.reconcile({
+      kind: 'update',
+      instance: lease,
+      registeredAt: 61000,
+      availabilityChanged: false,
+    });
+    expect(JSON.parse(row)).toEqual(next);
   });
 });

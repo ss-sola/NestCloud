@@ -52,8 +52,8 @@ export class RegistryService implements OnModuleDestroy {
   }
 
   // 服务下线
-  unregister(id: string) {
-    return this.store.unregister(id);
+  unregister(id: string, leaseId: string, bootId: string) {
+    return this.store.unregister(id, leaseId, bootId);
   }
 
   async setAvailability(id: string, enabled: boolean) {
@@ -73,8 +73,8 @@ export class RegistryService implements OnModuleDestroy {
   }
 
   // 心跳续约
-  heartbeat(id: string) {
-    return this.store.heartbeat(id);
+  heartbeat(id: string, leaseId: string, bootId: string) {
+    return this.store.heartbeat(id, leaseId, bootId);
   }
 
   // 服务发现

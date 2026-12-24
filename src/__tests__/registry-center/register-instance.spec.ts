@@ -6,7 +6,13 @@ import { RegistryService } from '../../registry-center/registry.service';
 
 const pipe = new ValidationPipe({ transform: true, whitelist: true });
 const body = { type: 'body' as const, metatype: RegisterInstanceForm };
-const identity = { id: 'worker-a', name: 'worker', group: 'blue', metadata: { region: 'east' } };
+const identity = {
+  bootId: '1700000000000000-00000000-0000-4000-8000-000000000001',
+  id: 'worker-a',
+  name: 'worker',
+  group: 'blue',
+  metadata: { region: 'east' },
+};
 
 describe('注册接口地址协议', () => {
   it.each([
@@ -32,7 +38,7 @@ describe('注册接口地址协议', () => {
     }
   });
 
-  it('保留旧客户端的注册兼容性并丢弃上报的心跳间隔和时间', async () => {
+  it('丢弃上报的心跳间隔和时间', async () => {
     const registry = new RegistryService();
     try {
       const controller = new RegistryController(registry);
