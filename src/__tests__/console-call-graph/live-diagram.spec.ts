@@ -108,6 +108,61 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('桌面小图适度放大，大图默认保证可读，适应窗口仍展示全图', () => {
+  mount();
+  const zoom = () => get('[aria-label="缩放比例"]').textContent;
+  expect(zoom()).toBe('125%');
+  const calls = Array.from({ length: 12 }, (_, i) =>
+    enter(i + 2, String(i), null, { ...local, id: 'node' + i, name: 'Method.' + i }),
+  );
+  const events = applyEvents(emptyRecording(), [request('a'), ...calls]);
+  diagram.update(events.requests.get('a'), false);
+  expect(zoom()).toBe('100%');
+  button('适应窗口');
+  expect(parseInt(zoom()!, 10)).toBeLessThan(100);
+});
+
+it('下游 HTTP 按分组显示两组头，合并延迟参数，安全渲染多值和脱敏标记', () => {
+  mount();
+  const node = { ...remote, id: 'files:http:GET /files', name: 'GET /files' };
+  const events = applyEvents(emptyRecording(), [
+    request('a'),
+    enter(2, 'root', null),
+    {
+      ...(enter(3, 'child', 'root', node) as Extract<AgentEvent, { type: 'enter' }>),
+      args: {
+        requestHeaders: { 'x-custom': '<img src=x>', authorization: '[REDACTED]' },
+        parameters: {},
+      },
+    },
+    {
+      ...(leave(4, 'child') as Extract<AgentEvent, { type: 'leave' }>),
+      result: {
+        status: 201,
+        parameters: { body: { q: 'files' } },
+        responseHeaders: { vary: ['Accept', 'Origin'] },
+        responseBody: { id: 4 },
+      },
+    },
+  ]);
+  diagram.update(events.requests.get('a'), false);
+  click('[data-node-id="files:http:GET /files"]');
+  expect([...details().querySelectorAll('summary')].map((item) => item.textContent)).toEqual([
+    '请求头（2）',
+    '响应头（1）',
+  ]);
+  expect([...details().querySelectorAll('dd')].map((item) => item.textContent)).toEqual([
+    '<img src=x>',
+    '[REDACTED]',
+    'Accept',
+    'Origin',
+  ]);
+  expect(details().querySelector('img')).toBeNull();
+  expect(details().textContent).toContain('HTTP 201');
+  expect(details().textContent).toContain('"q": "files"');
+  expect(details().textContent).toContain('"id": 4');
+});
+
 it('静态图之外的跨服务同名方法默认展示，子调用只沿真实父边高亮，搜索与详情展示来源', () => {
   mount();
   let events = applyEvents(emptyRecording(), [
@@ -242,9 +297,10 @@ it('同一 trace 的并发请求可以复用 callId，选中的调用次数、�
   const a = events.requests.get('a'),
     b = events.requests.get('b');
   diagram.update(a, false);
+  const initialZoom = get('output').textContent;
   click('[aria-label="放大"]');
   const zoom = get('output').textContent;
-  expect(zoom).not.toBe('100%');
+  expect(zoom).not.toBe(initialZoom);
   button('过滤方法');
   change('[aria-label="最短执行时间（秒）"]', '0.01', 'input');
   change('[aria-label="搜索方法"]', 'files', 'input');
@@ -258,7 +314,7 @@ it('同一 trace 的并发请求可以复用 callId，选中的调用次数、�
   diagram.update(b, false);
   expect(details().hidden).toBe(true);
   expect(details().textContent).not.toContain('a-in-first');
-  expect(get('output').textContent).toBe('100%');
+  expect(get('output').textContent).toBe(initialZoom);
   expect(get(second).dataset.state).toBe('running');
   button('过滤方法');
   expect(get<HTMLInputElement>('[aria-label="搜索方法"]').value).toBe('');
@@ -280,7 +336,7 @@ it('同一 trace 的并发请求可以复用 callId，选中的调用次数、�
   diagram.update(a, false);
   expect(details().hidden).toBe(true);
   expect(get(second).dataset.state).toBe('running');
-  expect(get('output').textContent).toBe('100%');
+  expect(get('output').textContent).toBe(initialZoom);
 });
 
 it('实时成功返回沿父边反向提示，切换请求立即清理，历史事件与其他请求均不回放', () => {

@@ -191,7 +191,12 @@ export class MethodDiagram {
   private cameraLayout() {
     const { width, height, positions, cardWidth, cardHeight } = this.scene!.layout;
     const at = positions.get(httpEntryId)!;
-    return { width, height, entry: { x: at.x + cardWidth / 2, y: at.y + cardHeight / 2 } };
+    return {
+      width,
+      height,
+      entry: { x: at.x + cardWidth / 2, y: at.y + cardHeight / 2 },
+      initialZoom: this.compactWidth ? undefined : { min: 1, max: 1.25 },
+    };
   }
 
   syncRequests(requests: ReadonlyMap<string, RecordedRequest>) {

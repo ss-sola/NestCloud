@@ -20,11 +20,39 @@
   display: none !important;
 }
 
+.nc-call-graph:has(.cg-workspace:not([hidden])) {
+  --nc-gap: 10px;
+  --nc-gutter: clamp(10px, 1vw, 16px);
+}
 .nc-call-graph[data-expanded] {
   position: fixed;
   z-index: 1060;
   inset: 0;
-  padding: 10px;
+  padding: 8px;
+  gap: 6px;
+}
+@media (min-width: 769px) {
+  .nc-call-graph .cg-title {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .nc-call-graph .cg-title h1 {
+    flex: none;
+  }
+  .nc-call-graph .cg-title .cg-route-description {
+    flex: 1 1 0;
+    min-width: 0;
+    margin-top: 0;
+    flex-wrap: nowrap;
+  }
+  .nc-call-graph [data-project-name] {
+    flex: none;
+    max-width: 30%;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
 }
 
 .nc-call-graph :is(h1, h2, h3, h4, p) {
@@ -218,8 +246,8 @@
   flex: none;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 12px 16px;
+  gap: 6px 10px;
+  padding: 8px 12px;
   border: 1px solid var(--cg-rule);
   border-radius: var(--nc-radius);
   background: var(--nc-surface);
@@ -240,17 +268,20 @@
 .nc-call-graph .cg-sampling,
 .nc-call-graph .cg-level-note {
   order: 3;
-  flex: 1 0 100%;
+  flex: 1 1 auto;
   color: var(--cg-muted);
-  font-size: 13px;
+  font-size: 12px;
 }
 .nc-call-graph .cg-sampling {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 18px;
-  padding-top: 10px;
-  border-top: 1px solid var(--cg-rule);
+  gap: 6px 14px;
+}
+.nc-call-graph[data-expanded]
+  .cg-listen:has(.cg-session[data-state='active'])
+  > :not([data-probe], .cg-session) {
+  display: none;
 }
 .nc-call-graph .cg-sampling label {
   display: inline-flex;
@@ -292,10 +323,11 @@
 }
 .nc-call-graph .cg-workspace {
   flex: 1 1 0;
-  min-height: min(440px, 70vh);
+  min-height: min(500px, 65dvh);
   min-width: 0;
   display: grid;
-  grid-template-columns: clamp(292px, 26vw, 352px) minmax(0, 1fr);
+  grid-template-columns: clamp(268px, 21vw, 320px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--nc-gap);
 }
 .nc-call-graph .cg-workspace.cg-collapsed {
@@ -465,13 +497,13 @@
   font-size: 12px;
 }
 .nc-call-graph .cg-flow {
-  gap: 10px;
+  gap: 6px;
 }
 .nc-call-graph .cg-current {
   background: var(--nc-surface);
   border: 1px solid var(--cg-rule);
   border-radius: var(--nc-radius);
-  padding: 10px 14px;
+  padding: 6px 12px;
   font-size: 13px;
   flex-wrap: wrap;
 }
@@ -507,11 +539,14 @@
   }
   .nc-call-graph .cg-requests {
     flex: 0 0 auto;
-    max-height: 255px;
+    max-height: clamp(195px, 25dvh, 235px);
   }
   .nc-call-graph .cg-flow {
-    flex: 1 0 410px;
-    min-height: 410px;
+    flex: 1 0 auto;
+    min-height: max(480px, 72dvh);
+  }
+  .nc-call-graph .cg-graph {
+    flex: 1 0 390px;
   }
   .nc-call-graph .cg-request-body {
     flex: 0 1 auto;
@@ -911,6 +946,56 @@
 .cg-diagram .cg-call-info select {
   width: auto;
   max-width: 100%;
+}
+.cg-diagram .cg-details {
+  width: min(clamp(420px, 36vw, 560px), calc(100% - 20px));
+}
+.cg-diagram .cg-details header {
+  position: sticky;
+  top: -14px;
+  padding: 10px 0;
+  background: var(--wf-surface);
+  border-bottom: 1px solid var(--wf-border);
+}
+.cg-diagram .cg-details header > div {
+  min-width: 0;
+}
+.cg-diagram .cg-headers {
+  margin-top: 14px;
+  border: 1px solid var(--wf-border);
+  border-radius: 6px;
+  background: var(--wf-stage);
+}
+.cg-diagram .cg-headers summary {
+  padding: 8px 10px;
+  font-weight: 600;
+  color: var(--wf-text);
+  cursor: pointer;
+}
+.cg-diagram .cg-headers dl {
+  display: grid;
+  grid-template-columns: minmax(0, 37%) minmax(0, 1fr);
+  margin: 0;
+  font: 12px/1.55 var(--wf-mono);
+}
+.cg-diagram .cg-headers :is(dt, dd) {
+  margin: 0;
+  padding: 6px 9px;
+  border-top: 1px solid var(--wf-border);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.cg-diagram .cg-headers dt {
+  color: var(--wf-secondary);
+  grid-column: 1;
+}
+.cg-diagram .cg-headers dd {
+  grid-column: 2;
+  color: var(--wf-text);
+}
+.cg-diagram .cg-headers .cg-masked {
+  color: var(--wf-secondary);
+  font-style: italic;
 }
 .cg-diagram .cg-fields section {
   min-width: 0;
