@@ -2,6 +2,8 @@ import { AppModule } from './app.module';
 import { bootstrap, ConfigKeys, getConfig } from '@nest-cloud/sdk';
 import { ConfigServiceConfig } from './validate.config';
 import { ConfigServiceKeys } from './config-keys';
+import { CONFIG_SERVICE_NAME } from './config.constants';
+import { RegistryService } from './registry-center/registry.service';
 import { ServiceMonitorService } from './registry-center/monitor/service-monitor.service';
 import { LiveHubService } from './call-graph/live-hub.service';
 import { ObservabilityGuard } from './guards/observability.guard';
@@ -16,7 +18,8 @@ void bootstrap({
   validateConfig: ConfigServiceConfig,
   liveCallGraph: {
     mode: 'local',
-    service: 'config-service',
+    service: CONFIG_SERVICE_NAME,
+    requestPrefix: CONSOLE_ROOT,
     connect: (endpoint) => liveHub.connectLocal(endpoint),
   },
   configureApp: (app) => {
@@ -31,12 +34,11 @@ void bootstrap({
     if (token) app.useGlobalGuards(new ControlPlaneAuthGuard(token));
     app.useGlobalGuards(new ObservabilityGuard());
     liveHub = app.get(LiveHubService);
-    if (token) {
-      liveHub.install(app.getHttpServer(), token, {
-        monitor: app.get(ServiceMonitorService),
-        callGraphEnabled: getConfig(ConfigServiceKeys.CallGraphEnabled, true),
-      });
-    }
+    liveHub.install(app.getHttpServer(), {
+      registry: app.get(RegistryService),
+      monitor: app.get(ServiceMonitorService),
+      callGraphEnabled: getConfig(ConfigServiceKeys.CallGraphEnabled, true),
+    });
     app.enableShutdownHooks();
   },
 });

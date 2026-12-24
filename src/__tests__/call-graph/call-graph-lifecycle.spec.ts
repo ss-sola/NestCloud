@@ -256,7 +256,7 @@ describe('原进程实时监听', () => {
     expect(sessions.activeSession(owner)).toMatchObject(filters);
     const live = subscribe(sessionId);
     for (const mismatch of [
-      { service: 'config-service' },
+      { service: 'NestCloud' },
       { routeId: 'POST /orders' },
       { instanceId: firstInstance },
       { traceId: 'another' },

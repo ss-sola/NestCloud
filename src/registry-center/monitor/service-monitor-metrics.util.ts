@@ -1,6 +1,6 @@
 import type { ProcessMetricsAddress, ProcessMetricsSnapshot } from '@nest-cloud/sdk';
 
-/** 仅接受已知指标字段，实例身份和地址由认证连接提供。 */
+/** 仅接受已知指标字段，实例身份和地址由当前连接提供。 */
 export class ServiceMonitorMetricsUtil {
   static isAddress(value: ProcessMetricsAddress | undefined): value is ProcessMetricsAddress {
     return (

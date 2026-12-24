@@ -8,7 +8,9 @@ export interface ServiceMonitorTarget extends ProcessMetricsAddress {
 export type ServiceMonitorResource = 'cpu' | 'memory' | 'disk';
 
 export interface ServiceMonitorRow extends ServiceMonitorTarget {
-  status: 'pending' | 'available' | 'stale';
+  registryId?: string;
+  leaseId?: string;
+  status: 'pending' | 'available' | 'stale' | 'unmonitored';
   metrics?: ProcessMetricsSnapshot;
   highUsage?: ServiceMonitorResource[];
 }

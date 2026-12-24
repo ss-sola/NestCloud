@@ -5,6 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import type { RequestHandler } from 'express';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
+import { isIPv4 } from 'node:net';
 import { resolve } from 'node:path';
 import { WebSocket } from 'ws';
 import { expect, it, vi } from 'vitest';
@@ -77,30 +78,29 @@ it('真实 WebSocket 和 HTTP 事件流支持运行中回显、单次竞争、�
     app.useGlobalGuards(new ControlPlaneAuthGuard(token), new ObservabilityGuard());
     app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
     const hub = app.get(LiveHubService);
-    vi.stubEnv('ControlPlaneToken', token);
+    vi.stubEnv('ControlPlaneToken', '');
     vi.stubEnv('RegistryRedisUrl', '');
     const monitor = new ServiceMonitorService(new ServiceMonitorCacheService());
-    hub.install(app.getHttpServer(), token, { monitor, callGraphEnabled: true });
+    hub.install(app.getHttpServer(), { monitor, callGraphEnabled: true });
     await app.listen(0, '127.0.0.1');
     const origin = await app.getUrl();
     const base = origin + '/public/api/';
     const badSocket = new WebSocket(
       origin.replace('http://', 'ws://') + '/_internal/live-call-graph',
     );
-    badSocket.on('message', () =>
-      badSocket.send(JSON.stringify({ type: 'hello', proof: 'invalid' })),
-    );
+    badSocket.on('open', () => badSocket.send(JSON.stringify({ type: 'hello', version: -1 })));
     await once(badSocket, 'close');
     expect(hub.projects()).toHaveLength(0);
 
     expect((await monitor.snapshot()).list).toEqual([]);
     vi.stubEnv('RegistryUrl', origin);
+    vi.stubEnv('ServiceHost', 'orders.internal');
     service.setGlobalPrefix('api');
     const context: RequestHandler = (req, res, next) => ContextService.setStore({ req, res }, next);
     service.use(context);
     const publish = prepareLiveRuntime(
       service,
-      { mode: 'client', service: 'system-service' },
+      { mode: 'client', service: 'order-service' },
       'api',
       0,
     );
@@ -108,11 +108,15 @@ it('真实 WebSocket 和 HTTP 事件流支持运行中回显、单次竞争、�
     publish!();
     const target = (await service.getUrl()) + '/api/sample/read?tag=';
     await vi.waitFor(() => expect(hub.projects()).toHaveLength(1), { timeout: 5000 });
+    expect(hub.projects()[0].instances[0].name).toBe(
+      `orders.internal:${new URL(target).port} · ${process.pid}`,
+    );
     await vi.waitFor(
       async () =>
         expect((await monitor.snapshot()).list).toMatchObject([
           {
-            name: 'system-service',
+            name: 'order-service',
+            host: 'orders.internal',
             status: 'available',
             port: Number(new URL(target).port),
             metrics: { rssBytes: expect.any(Number) },
@@ -150,7 +154,7 @@ it('真实 WebSocket 和 HTTP 事件流支持运行中回显、单次竞争、�
       consumers.push(task);
       return { records, task };
     }
-    const project = 'system-service';
+    const project = 'order-service';
     const scan = await post(a, 'scan', { project });
     expect(scan.routes).toHaveLength(1);
     const selection = { project, routeId: scan.routes[0].id };
@@ -242,8 +246,7 @@ it('真实 WebSocket 和 HTTP 事件流支持运行中回显、单次竞争、�
 }, 25000);
 
 it('调用图关闭后，NestCloud 自身和同一连接上的网关仍上报，断线后仅移除对应实例', async () => {
-  const token = randomBytes(32).toString('hex');
-  vi.stubEnv('ControlPlaneToken', token);
+  vi.stubEnv('ControlPlaneToken', '');
   vi.stubEnv('RegistryRedisUrl', '');
   const app = await NestFactory.create(HubApp, { logger: false, abortOnError: false });
   const gateway = await NestFactory.create(SampleApp, { logger: false, abortOnError: false });
@@ -252,16 +255,18 @@ it('调用图关闭后，NestCloud 自身和同一连接上的网关仍上报，
   let gatewayClosed = false;
   try {
     const hub = app.get(LiveHubService);
-    hub.install(app.getHttpServer(), token, { monitor, callGraphEnabled: false });
+    hub.install(app.getHttpServer(), { monitor, callGraphEnabled: false });
+    vi.stubEnv('ServiceHost', '  ');
     const publishHere = prepareLiveRuntime(
       app,
-      { mode: 'local', service: 'config-service', connect: (ep) => hub.connectLocal(ep) },
+      { mode: 'local', service: 'NestCloud', connect: (ep) => hub.connectLocal(ep) },
       'api',
       0,
     );
     await app.listen(0, '127.0.0.1');
     publishHere!();
     vi.stubEnv('RegistryUrl', await app.getUrl());
+    vi.stubEnv('ServiceHost', undefined);
     const publishGateway = prepareLiveRuntime(
       gateway,
       { mode: 'client', service: 'gateway-service' },
@@ -273,7 +278,9 @@ it('调用图关闭后，NestCloud 自身和同一连接上的网关仍上报，
     await vi.waitFor(
       async () => {
         const { list } = await monitor.snapshot();
-        expect(list.map((row) => row.name).sort()).toEqual(['config-service', 'gateway-service']);
+        expect(list.map((row) => row.name).sort()).toEqual(['NestCloud', 'gateway-service']);
+        expect(list.every((row) => isIPv4(row.host))).toBe(true);
+        expect(list[0].host).toBe(list[1].host);
         expect(list.every((row) => row.status === 'available' && row.metrics?.rssBytes)).toBe(true);
       },
       { timeout: 5000 },
@@ -286,7 +293,7 @@ it('调用图关闭后，NestCloud 自身和同一连接上的网关仍上报，
     gatewayClosed = true;
     await vi.waitFor(
       async () =>
-        expect((await monitor.snapshot()).list.map((row) => row.name)).toEqual(['config-service']),
+        expect((await monitor.snapshot()).list.map((row) => row.name)).toEqual(['NestCloud']),
       { timeout: 5000 },
     );
   } finally {

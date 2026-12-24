@@ -13,6 +13,7 @@ import {
 
 interface MonitorSnapshot {
   enabled: boolean;
+  registryUnavailable?: boolean;
   intervalMs: number;
   lastCompletedAt?: string;
   storage: 'redis' | 'memory';
@@ -124,7 +125,7 @@ function renderRows(body: HTMLTableSectionElement, rows: MonitorRow[], service: 
   );
 }
 
-export async function initServiceMonitorUI(): Promise<() => void> {
+export async function initServiceMonitorUI(service = ''): Promise<() => void> {
   const template = elementById<HTMLTemplateElement>('serviceMonitorTemplate');
   const container = document.querySelector('.main-content')!;
   container.replaceChildren(template.content.cloneNode(true));
@@ -159,7 +160,7 @@ export async function initServiceMonitorUI(): Promise<() => void> {
   let previousServices: string | undefined;
   let rows: MonitorRow[] = [];
   const tableOptions: MonitorTableOptions = {
-    service: '',
+    service,
     page: 1,
     size: Number(sizeSelect.value),
     sort: 'name',
@@ -244,7 +245,8 @@ export async function initServiceMonitorUI(): Promise<() => void> {
       refreshDelay = Math.min(snapshot.intervalMs, 10_000);
       status.textContent = snapshot.enabled
         ? `上报周期 ${snapshot.intervalMs / 1000} 秒 · ${snapshot.storage === 'redis' ? 'Redis' : '内存'}${snapshot.lastCompletedAt ? ` · 最近接收 ${dateFormat.format(new Date(snapshot.lastCompletedAt))}` : ''}`
-        : '请配置控制面鉴权后启用服务监控。';
+        : '服务监控已关闭。';
+      if (snapshot.registryUnavailable) status.textContent += ' · 暂时无法读取注册列表';
       rows = snapshot.list;
       renderSummary(snapshot);
       updateServices();

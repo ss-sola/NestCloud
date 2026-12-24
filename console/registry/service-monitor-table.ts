@@ -1,4 +1,5 @@
 export const monitorStatuses = {
+  unmonitored: '已注册，未接入监控',
   pending: '等待上报',
   available: '正常',
   stale: '数据已过期',
@@ -27,7 +28,7 @@ export interface MonitorRow {
 const collator = new Intl.Collator('zh-CN', { numeric: true });
 
 export function formatMonitorName(name: string): string {
-  return name === 'config-service' ? 'NestCloud' : name;
+  return name;
 }
 
 export function compareMonitorNames(left: string, right: string): number {

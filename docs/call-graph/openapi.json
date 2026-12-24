@@ -349,14 +349,10 @@
     "schemas": {
       "ServiceId": {
         "type": "string",
-        "enum": [
-          "config-service",
-          "gateway-service",
-          "system-service",
-          "middleware-service",
-          "rag-service"
-        ],
-        "description": "使用 projects 返回的服务标识"
+        "minLength": 1,
+        "maxLength": 200,
+        "example": "NestCloud",
+        "description": "使用 projects 动态返回的在线服务标识"
       },
       "InstanceId": {
         "type": "string",
@@ -391,6 +387,10 @@
           "name": {
             "type": "string",
             "description": "实例显示名"
+          },
+          "registryId": {
+            "type": "string",
+            "description": "已注册实例在注册中心的标识。指定进程监听时使用 id"
           }
         },
         "required": ["id", "name"]

@@ -3,6 +3,7 @@ import {
   ProjectException,
   type LiveEndpoint,
   type LiveEvent,
+  type LiveIdentity,
   type LiveWatch,
 } from '@nest-cloud/sdk';
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
@@ -12,10 +13,20 @@ import { LiveTransport, type LivePeer } from './live-transport';
 import { LiveRouting } from './live-routing';
 import type { ServiceMonitorService } from '../registry-center/monitor/service-monitor.service';
 import type { ServiceMonitorConnection } from '../registry-center/monitor/service-monitor.types';
+import type { RegistryService } from '../registry-center/registry.service';
+import type { RegistryInstance } from '../registry-center/registry.types';
 import type { Catalog, Graph } from './types';
 
-const services = ['config-service', ...LIVE_WIRE.services];
-const supportsUserFilter = (id: string) => id !== 'config-service' && id !== 'gateway-service';
+function boundTo(identity: LiveIdentity, instance: RegistryInstance | undefined) {
+  return (
+    instance?.name === identity.service &&
+    (!identity.leaseId || identity.leaseId === instance.leaseId)
+  );
+}
+
+function supportsUserFilter(peer: LivePeer) {
+  return !peer.local && !peer.identity.proxy;
+}
 type Watch = {
   rule: LiveWatch;
   key: string;
@@ -33,12 +44,16 @@ function targets(peer: LivePeer, rule: LiveWatch) {
   );
 }
 
-/** 实例目录来自各服务已认证的在线连接。NestCloud 自身使用同一事件协议在进程内转发。 */
+/** 实例目录来自各服务的在线连接。NestCloud 自身使用同一事件协议在进程内转发。 */
 @Injectable()
 export class LiveHubService implements OnModuleDestroy {
   private readonly peers = new Map<string, LivePeer>();
   private readonly monitors = new Map<LivePeer, ServiceMonitorConnection>();
   private monitor?: ServiceMonitorService;
+  private registry?: RegistryService;
+  private leaseTimer?: NodeJS.Timeout;
+  private checkingLeases = false;
+  private localService?: string;
   private graphEnabled = true;
   private readonly watches = new Map<string, Watch>();
   private transport?: LiveTransport;
@@ -46,22 +61,58 @@ export class LiveHubService implements OnModuleDestroy {
 
   install(
     server: Server,
-    token: string,
-    options?: { monitor: ServiceMonitorService; callGraphEnabled: boolean },
+    options: {
+      monitor: ServiceMonitorService;
+      callGraphEnabled: boolean;
+      registry?: RegistryService;
+    },
   ) {
-    if (this.transport || !token || this.destroyed) return;
-    this.monitor = options?.monitor;
-    this.graphEnabled = options?.callGraphEnabled ?? true;
-    this.transport = new LiveTransport(server, token, {
+    if (this.transport || this.destroyed) return;
+    this.monitor = options.monitor;
+    this.registry = options.registry;
+    this.graphEnabled = options.callGraphEnabled;
+    if (this.registry) {
+      this.leaseTimer = setInterval(() => void this.checkLeases(), LIVE_WIRE.heartbeatMs);
+      this.leaseTimer.unref();
+    }
+    this.transport = new LiveTransport(server, {
+      accepts: async (identity) => {
+        if (!identity.registryId) return true;
+        const instances = await this.registry?.activeInstances();
+        return boundTo(identity, instances?.get(identity.registryId));
+      },
       attach: (peer) => this.attach(peer),
-      monitorIntervalMs: this.monitor?.enabled ? this.monitor.intervalMs : undefined,
+      monitorIntervalMs: this.monitor.intervalMs,
       callGraphEnabled: this.graphEnabled,
     });
   }
 
+  /** 一轮只读一次注册表。注册中心暂时不可用时保留已有连接。 */
+  private async checkLeases() {
+    if (!this.registry || this.checkingLeases) return;
+    const peers = [...this.peers.values()].filter((peer) => peer.identity.registryId);
+    if (!peers.length) return;
+    this.checkingLeases = true;
+    try {
+      const active = await this.registry.activeInstances();
+      for (const peer of peers) {
+        if (this.peers.get(peer.identity.instanceId) !== peer) continue;
+        if (boundTo(peer.identity, active.get(peer.identity.registryId!))) continue;
+        this.detach(peer);
+        peer.close();
+      }
+    } catch {
+      // 下一次心跳重新核对，临时读失败不等同于注销。
+    } finally {
+      this.checkingLeases = false;
+    }
+  }
+
   connectLocal(endpoint: LiveEndpoint) {
+    this.localService = endpoint.identity.service;
     const connection = this.attach({
       identity: endpoint.identity,
+      local: true,
       catalog: endpoint.catalog,
       monitorAddress: endpoint.monitor?.address,
       arm: async (rule, key) => endpoint.watch(rule, key),
@@ -75,16 +126,15 @@ export class LiveHubService implements OnModuleDestroy {
 
   attach(peer: LivePeer) {
     const { instanceId } = peer.identity;
-    if (this.destroyed || !services.includes(peer.identity.service))
+    if (
+      this.destroyed ||
+      !LIVE_WIRE.serviceName.test(peer.identity.service) ||
+      (!peer.local && peer.identity.service === this.localService)
+    )
       throw new ProjectException('不支持的监听服务', 403);
     const previous = this.peers.get(instanceId);
-    if (previous && previous.identity.service !== peer.identity.service)
-      throw new ProjectException('实例标识已用于其他服务', 409);
+    if (previous) throw new ProjectException('实例标识已用于其他服务或连接', 409);
     this.peers.set(instanceId, peer);
-    if (previous && previous !== peer) {
-      previous.close();
-      this.detach(previous);
-    }
     const monitor =
       peer.monitorAddress && this.monitor?.connect(peer.identity, peer.monitorAddress);
     if (monitor) this.monitors.set(peer, monitor);
@@ -106,22 +156,31 @@ export class LiveHubService implements OnModuleDestroy {
 
   projects() {
     if (!this.graphEnabled) return [];
-    return services.flatMap((service) => {
-      const instances = this.matching(service).map(({ identity }) => ({
-        id: identity.instanceId,
-        name: identity.name,
-      }));
-      return instances.length
-        ? [
-            {
-              id: service,
-              name: service === 'config-service' ? 'NestCloud（自身）' : service,
-              supportsUserFilter: supportsUserFilter(service),
-              instances,
-            },
-          ]
-        : [];
-    });
+    const groups = new Map<string, LivePeer[]>();
+    for (const peer of this.peers.values()) {
+      const service = peer.identity.service;
+      const peers = groups.get(service);
+      if (peers) peers.push(peer);
+      else groups.set(service, [peer]);
+    }
+    return [...groups]
+      .map(([service, peers]) => ({
+        id: service,
+        name: service === this.localService ? 'NestCloud（自身）' : service,
+        supportsUserFilter: peers.every(supportsUserFilter),
+        instances: peers
+          .map(({ identity }) => ({
+            id: identity.instanceId,
+            name: identity.name,
+            ...(identity.registryId && { registryId: identity.registryId }),
+          }))
+          .sort((a, b) => a.id.localeCompare(b.id)),
+      }))
+      .sort(
+        (a, b) =>
+          Number(b.id === this.localService) - Number(a.id === this.localService) ||
+          a.id.localeCompare(b.id),
+      );
   }
 
   private matching(project: string, instanceId?: string) {
@@ -163,25 +222,31 @@ export class LiveHubService implements OnModuleDestroy {
 
   private participates(peer: LivePeer, rule: LiveWatch) {
     if (peer.identity.service === rule.service) return targets(peer, rule);
-    // 其他 SolaCloud 服务只接收经过签名的关联调用，不独立采集业务请求。
-    return (
-      rule.service !== 'config-service' &&
-      peer.identity.service !== 'config-service' &&
-      peer.identity.service !== 'gateway-service'
-    );
+    // 本地中心和网关是外部入口，不接收下游监听规则。
+    return rule.service !== this.localService && supportsUserFilter(peer);
   }
 
   private async join(peer: LivePeer, watch: Watch) {
     if (!this.watches.has(watch.rule.id) || watch.members.has(peer)) return;
     watch.members.add(peer);
     if (targets(peer, watch.rule)) watch.targets.add(peer);
-    await peer.arm(watch.rule, watch.key);
+    // 下游仅凭签名接续请求，不向它广播入口用户、链路筛选值或路由名称。
+    const rule = watch.targets.has(peer)
+      ? watch.rule
+      : {
+          ...watch.rule,
+          instanceId: undefined,
+          routeId: 'downstream',
+          traceId: undefined,
+          userId: undefined,
+        };
+    await peer.arm(rule, watch.key);
   }
 
   async watch(rule: LiveWatch, emit: (event: LiveEvent) => void, lost: (message: string) => void) {
     if (!this.graphEnabled) throw new ProjectException('接口调用图已停用', 403);
     if (this.destroyed) throw new ProjectException('服务正在关闭', 503);
-    if (rule.userId && !supportsUserFilter(rule.service))
+    if (rule.userId && !this.matching(rule.service, rule.instanceId).every(supportsUserFilter))
       throw new ProjectException('此服务不读取业务登录态，请选择下游业务服务按用户筛选', 400);
     if (this.watches.size >= LIVE_WIRE.maxWatches)
       throw new ProjectException('同时监听的会话已达上限', 429);
@@ -193,7 +258,7 @@ export class LiveHubService implements OnModuleDestroy {
       key: randomBytes(32).toString('hex'),
       members: new Set(),
       targets: new Set(),
-      routing: new LiveRouting(rule, emit),
+      routing: new LiveRouting(rule, emit, rule.service === this.localService),
       lost,
     };
     this.watches.set(rule.id, watch);
@@ -250,6 +315,7 @@ export class LiveHubService implements OnModuleDestroy {
 
   onModuleDestroy() {
     this.destroyed = true;
+    clearInterval(this.leaseTimer);
     for (const watch of this.watches.values()) {
       this.cancel(watch);
       watch.lost('服务正在关闭。');

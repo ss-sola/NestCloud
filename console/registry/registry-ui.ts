@@ -151,6 +151,7 @@ function renderServiceTable() {
     if (service.name === selectedServiceName) {
       tr.classList.add('registry-row-active');
     }
+    const query = new URLSearchParams({ service: service.name }).toString();
     tr.innerHTML = `
       <td><a href="#" class="registry-table-link" data-name="${escapeHtml(service.name)}">${escapeHtml(service.name)}</a></td>
       <td>${service.instanceCount}</td>
@@ -167,13 +168,17 @@ function renderServiceTable() {
         </div>
       </td>
       <td>${service.latestHeartbeatAt ? formatDateTime(service.latestHeartbeatAt) : '—'}</td>
-      <td><button class="btn btn-sm btn-outline-primary registry-view-service" data-name="${escapeHtml(service.name)}">查看实例</button></td>
+      <td><div class="registry-row-actions">
+        <a class="registry-table-link" href="#monitor?${query}">服务监控</a>
+        <a class="registry-table-link" href="#call-graph?${query}">接口调用图</a>
+        <button class="btn btn-sm btn-outline-primary registry-view-service" data-name="${escapeHtml(service.name)}">查看实例</button>
+      </div></td>
     `;
     tbody.appendChild(tr);
   });
 
   tbody
-    .querySelectorAll<HTMLElement>('.registry-table-link, .registry-view-service')
+    .querySelectorAll<HTMLElement>('.registry-table-link[data-name], .registry-view-service')
     .forEach((element) => {
       element.onclick = (event) => {
         event.preventDefault();

@@ -1,6 +1,6 @@
 import { Injectable, Logger, type BeforeApplicationShutdown } from '@nestjs/common';
 import { createClient, type RedisClientType } from '@redis/client';
-import { ConfigKeys, getConfig } from '@nest-cloud/sdk';
+import { getConfig } from '@nest-cloud/sdk';
 import { ConfigServiceKeys } from '../../config-keys';
 import { SERVICE_MONITOR_DEFAULTS as defaults } from '../../constants/service-monitor.constants';
 import {
@@ -22,7 +22,7 @@ export class ServiceMonitorCacheService implements BeforeApplicationShutdown {
     const prefix = getConfig(ConfigServiceKeys.RegistryRedisKeyPrefix, DEFAULT_REDIS_PREFIX, false);
     this.keys = [prefix + ':{service-monitor}:samples', prefix + ':{service-monitor}:expires'];
     const redisUrl = getConfig(ConfigServiceKeys.RegistryRedisUrl, '', false);
-    if (!redisUrl || !getConfig(ConfigKeys.ControlPlaneToken, '', false)) return;
+    if (!redisUrl) return;
     this.client = createClient({
       url: redisUrl,
       ...REGISTRY_REDIS_RESILIENCE_OPTIONS,

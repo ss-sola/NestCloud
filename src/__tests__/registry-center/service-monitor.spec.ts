@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RegistryService } from '../../registry-center/registry.service';
 import type { ServiceMonitorCacheService } from '../../registry-center/monitor/service-monitor-cache.service';
 import { ServiceMonitorService } from '../../registry-center/monitor/service-monitor.service';
 import type { ServiceMonitorCacheEntry } from '../../registry-center/monitor/service-monitor.types';
@@ -15,7 +16,7 @@ const metrics = {
   heapTotalBytes: 2048,
   uptimeSeconds: 600,
 };
-function setup() {
+function setup(registry?: RegistryService) {
   const shared = {
     read: vi
       .fn<() => Promise<ServiceMonitorCacheEntry[] | undefined>>()
@@ -23,7 +24,10 @@ function setup() {
     write: vi.fn(),
     remove: vi.fn(),
   };
-  const monitor = new ServiceMonitorService(shared as unknown as ServiceMonitorCacheService);
+  const monitor = new ServiceMonitorService(
+    shared as unknown as ServiceMonitorCacheService,
+    registry,
+  );
   return { monitor, shared };
 }
 
@@ -38,12 +42,56 @@ describe('已连接实例上报指标', () => {
     vi.useRealTimers();
   });
 
-  it('仅控制面鉴权即可开启，缺少凭据时不暴露本机或缓存', async () => {
+  it('未配置控制面凭据时仍接收真实实例上报', async () => {
     vi.stubEnv('ControlPlaneToken', '');
     const { monitor, shared } = setup();
-    expect(monitor.connect(identity, address)).toBeUndefined();
-    expect(await monitor.snapshot()).toMatchObject({ enabled: false, list: [] });
-    expect(shared.read).not.toHaveBeenCalled();
+    monitor.connect(identity, address)!.publish(metrics);
+    expect(await monitor.snapshot()).toMatchObject({
+      enabled: true,
+      list: [{ status: 'available', metrics }],
+    });
+    expect(shared.read).toHaveBeenCalledOnce();
+  });
+
+  it('登记与运行 UUID 通过租约关联，未接入实例不伪造指标，旧租约不覆盖新实例', async () => {
+    const active = [{ id: 'worker', name: identity.service, leaseId: 'a', ...address }];
+    const registry = {
+      activeInstances: vi.fn(async () => new Map(active.map((item) => [item.id, item]))),
+    };
+    const { monitor } = setup(registry as unknown as RegistryService);
+    expect((await monitor.snapshot()).list).toEqual([
+      {
+        ...address,
+        name: identity.service,
+        id: 'worker',
+        registryId: 'worker',
+        status: 'unmonitored',
+      },
+    ]);
+    const first = monitor.connect({ ...identity, registryId: 'worker', leaseId: 'a' }, address)!;
+    first.publish(metrics);
+    expect((await monitor.snapshot()).list).toMatchObject([
+      { id: identity.instanceId, registryId: 'worker', status: 'available' },
+    ]);
+    active[0].leaseId = 'b';
+    const replacement = await monitor.snapshot();
+    expect(replacement.list).toHaveLength(1);
+    expect(replacement.list[0].status).toBe('unmonitored');
+    expect(replacement.list[0].metrics).toBeUndefined();
+    const next = monitor.connect(
+      { ...identity, instanceId: randomUUID(), registryId: 'worker', leaseId: 'b' },
+      address,
+    )!;
+    next.publish(metrics);
+    first.disconnect();
+    expect((await monitor.snapshot()).list).toMatchObject([{ leaseId: 'b', status: 'available' }]);
+    registry.activeInstances.mockRejectedValueOnce(new Error('unavailable'));
+    expect(await monitor.snapshot()).toMatchObject({
+      registryUnavailable: true,
+      list: [{ status: 'available' }],
+    });
+    active.splice(0);
+    expect((await monitor.snapshot()).list).toEqual([]);
   });
 
   it('按连接身份登记、忽略畸形与过频上报，过期后允许恢复', async () => {

@@ -3,7 +3,7 @@ import { initRegistryUI } from './registry/main.js';
 import { showAlert } from './utils.js';
 import { initServiceMonitorUI } from './registry/service-monitor.js';
 
-type MenuAction = () => Promise<void | (() => void)>;
+type MenuAction = (service?: string) => Promise<void | (() => void)>;
 let activeMenu: Element | null = null;
 let activeCleanup: (() => void) | null = null;
 
@@ -53,20 +53,31 @@ const routes = new Map<string, MenuAction>([
   ['#monitor', initServiceMonitorUI],
   ['#config', initConfigUI],
   ['#trace-log', async () => (await import('./trace-log/main.js')).initTraceLogUI()],
-  ['#call-graph', async () => (await import('./call-graph/main.js')).initCallGraphUI()],
+  [
+    '#call-graph',
+    async (service) => (await import('./call-graph/main.js')).initCallGraphUI(service),
+  ],
 ]);
 
 // 多个页面共享 main-content，挂载串行执行，快速切换时只加载最后选中的页面。
 let requestedMenu: HTMLAnchorElement | undefined;
+let requestedService = '';
+let activeService = '';
 let switching = false;
 async function navigate() {
   const links = document.querySelectorAll<HTMLAnchorElement>('.sidebar .menu-item[href]');
-  const current = [...links].find((link) => link.hash === location.hash);
+  const [hash, query] = location.hash.split('?', 2);
+  const current = [...links].find((link) => link.hash === hash);
+  requestedService =
+    current && (hash === '#monitor' || hash === '#call-graph')
+      ? (new URLSearchParams(query).get('service') ?? '')
+      : '';
   requestedMenu = current ?? links[0];
   if (switching) return;
   switching = true;
   try {
-    while (requestedMenu && requestedMenu !== activeMenu) {
+    while (requestedMenu && (requestedMenu !== activeMenu || requestedService !== activeService)) {
+      const service = requestedService;
       const item: HTMLAnchorElement = requestedMenu;
       const mount = routes.get(item.hash);
       if (!mount) break;
@@ -81,11 +92,12 @@ async function navigate() {
       closeMobileMenu();
       document.title = item.getAttribute('aria-label') + ' · NestCloud';
       try {
-        const cleanup = await mount();
+        const cleanup = await mount(service);
+        activeService = service;
         activeMenu = item;
         activeCleanup = typeof cleanup === 'function' ? cleanup : null;
       } catch {
-        if (requestedMenu !== item) continue;
+        if (requestedMenu !== item || requestedService !== service) continue;
         showAlert('页面加载失败，请重新选择菜单。', 'danger');
         break;
       }

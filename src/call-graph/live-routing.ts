@@ -20,6 +20,7 @@ export class LiveRouting {
   constructor(
     private readonly rule: LiveWatch,
     private readonly emit: (event: LiveEvent) => void,
+    private readonly local = false,
   ) {}
 
   receive(identity: LiveIdentity, event: LiveEvent) {
@@ -76,7 +77,7 @@ export class LiveRouting {
         this.emit(event);
       };
       // 网关与 RPC 的下游事件通过另一条连接到达。仅延后结束标记，其余事件即时转发。
-      if (rule.service === 'config-service') finish();
+      if (this.local) finish();
       else {
         root.end = event;
         root.timer = setTimeout(finish, reorderMs);

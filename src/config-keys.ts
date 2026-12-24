@@ -1,5 +1,5 @@
 /**
- * config-service 专用配置键常量。
+ * NestCloud 专用配置键常量。
  * 本服务内所有 getConfig() 调用必须引用此处的常量。
  */
 export const ConfigServiceKeys = {
