@@ -362,7 +362,13 @@ it('服务与实例切换时自动获取接口，搜索和分页仅影响候选�
   click('[data-close-picker]');
   click('[data-fullscreen]');
   expect(get('.nc-call-graph').hasAttribute('data-expanded')).toBe(true);
+  expect(get('[data-list-toggle]').getAttribute('aria-expanded')).toBe('false');
+  document.dispatchEvent(new Event('fullscreenchange'));
+  expect(get('[data-list-toggle]').getAttribute('aria-expanded')).toBe('true');
+  click('[data-list-toggle]');
   click('[data-fullscreen]');
+  click('[data-fullscreen]');
+  expect(get('[data-list-toggle]').getAttribute('aria-expanded')).toBe('false');
   expect(get('.cg-diagram')).toBe(diagram);
 });
 
@@ -607,6 +613,9 @@ it('恢复尚存监听，断线后从游标续读，详情安全合并，离开�
   expect(get('.cg-details').textContent).toContain('参数');
   expect(get('.cg-details').textContent).toContain('<img src=x>');
   expect(document.querySelector('.cg-details img')).toBeNull();
+  const headers = get<HTMLDetailsElement>('.cg-headers');
+  expect(headers.textContent).toContain('application/json');
+  headers.open = false;
   click('[data-reconnect]');
   expect(server.subscriptions[1].searchParams.get('after')).toBe('3');
   server.send({
@@ -622,6 +631,8 @@ it('恢复尚存监听，断线后从游标续读，详情安全合并，离开�
   await vi.waitFor(() => expect(get('.cg-details').textContent).toContain('成功'));
   expect(get('.cg-details').textContent).toContain('"id": 2');
   expect(get('.cg-details').textContent).toContain('origin');
+  expect(get<HTMLDetailsElement>('.cg-headers').open).toBe(false);
+  expect(document.querySelectorAll('.cg-headers')).toHaveLength(2);
   cleanup?.();
   expect(server.stops).toEqual([{ sessionId: 'running' }]);
   expect(document.querySelector('.nc-call-graph')).toBeNull();

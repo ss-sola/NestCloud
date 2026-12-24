@@ -117,7 +117,7 @@
       <span>仅对符合条件的入口请求采样，下游调用随请求一起记录。</span>
     </div>
     <span class="cg-level-note" data-level-note hidden
-      >采集参数会增加开销，敏感字段会隐藏。大参数接口建议使用「捕获下一次」。</span
+      >含入参会记录请求头，含出参还会记录响应头。凭据自动脱敏，大请求建议选「捕获下一次」。</span
     >
   </form>
   <div data-probe-errors class="alert alert-warning mb-0" role="alert" hidden>

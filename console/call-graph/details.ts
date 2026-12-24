@@ -1,7 +1,7 @@
 import { httpEntryId } from './apiCallBranches.js';
 import { formatDuration, type Invocation, type RecordedRequest } from './apiCallTrace.js';
 import { button, element, httpStatus, methodSource, runningTime, updateText } from './elements.js';
-import type { MethodNode, ProjectRoute } from './types.js';
+import type { MethodNode, ProjectRoute, RequestParameters } from './types.js';
 
 const pageSize = 100;
 const timingOnly = '本次仅采集调用关系和耗时。要查看参数，请在开启监听前选择采集内容。';
@@ -27,6 +27,38 @@ function field(name: string, value: unknown, missing: string, empty?: string) {
     section.append(element('p', 'cg-note', empty));
   else section.append(element('pre', '', JSON.stringify(value, null, 2) ?? 'undefined'));
   return section;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function headerGroup(name: string, headers: unknown, missing: string) {
+  if (!isRecord(headers) || !Object.keys(headers).length)
+    return field(name, headers, missing, '无' + name);
+  const entries = Object.entries(headers);
+  const group = element('details', 'cg-headers');
+  group.open = true;
+  group.append(element('summary', '', `${name}（${entries.length}）`));
+  const list = element('dl');
+  for (const [key, value] of entries) {
+    list.append(element('dt', '', key));
+    for (const item of Array.isArray(value) ? value : [value]) {
+      const text = typeof item === 'string' ? item : JSON.stringify(item);
+      list.append(element('dd', item === '[REDACTED]' ? 'cg-masked' : '', text));
+    }
+  }
+  group.append(list);
+  return group;
+}
+
+interface HttpFields {
+  requestHeaders?: unknown;
+  parameters?: RequestParameters;
+  responseHeaders?: unknown;
+  responseBody?: unknown;
+  status?: number;
+  dropped?: number;
 }
 
 export class MethodDetails {
@@ -137,6 +169,7 @@ export class MethodDetails {
       this.previousCall = undefined;
       this.jump.value = '';
       this.panel.scrollTop = 0;
+      this.body.replaceChildren();
       this.panel.setAttribute('aria-label', entry ? '入口详情' : '方法详情');
       this.heading.textContent = entry ? 'HTTP 入口' : node.name;
     }
@@ -230,6 +263,29 @@ export class MethodDetails {
         this.body.replaceChildren(element('p', 'cg-note', timingOnly));
         return;
       }
+      // SDK 下游 HTTP 使用 enter/leave；普通方法的入参仍按原始数组展示。
+      if (call.node.id.includes(':http:') && isRecord(call.args)) {
+        const result = isRecord(call.exit?.result) ? call.exit.result : undefined;
+        const parameters = result?.parameters ?? call.exit?.parameters ?? call.args.parameters;
+        const note = result?.aborted
+          ? '连接已中断'
+          : call.exit || terminal
+            ? '未记录'
+            : '等待响应…';
+        this.showHttpFields(
+          {
+            requestHeaders: call.args.requestHeaders,
+            parameters: isRecord(parameters) ? parameters : undefined,
+            responseHeaders: result?.responseHeaders,
+            responseBody: result?.responseBody,
+            status: typeof result?.status === 'number' ? result.status : undefined,
+            dropped: typeof result?.dropped === 'number' ? result.dropped : undefined,
+          },
+          note,
+          call.exit || terminal ? '未记录' : '尚未采集',
+        );
+        return;
+      }
       const args =
         call.exit?.parameters && call.args && typeof call.args === 'object'
           ? { ...call.args, parameters: call.exit.parameters }
@@ -283,22 +339,42 @@ export class MethodDetails {
       this.body.replaceChildren(element('p', 'cg-note', '该记录未包含 HTTP 详情。'));
       return;
     }
+    this.showHttpFields(
+      {
+        requestHeaders: request.requestHeaders,
+        parameters: request.parameters,
+        responseHeaders: end?.responseHeaders,
+        responseBody: end?.responseBody,
+      },
+      note,
+      pending,
+    );
+  }
+
+  private showHttpFields(http: HttpFields, note: string, pending: string) {
     const params = element('section');
     params.append(
       element('h4', '', '请求参数'),
-      field('路径参数', request.parameters?.path, pending, '无路径参数'),
-      field('查询参数', request.parameters?.query, pending, '无查询参数'),
-      field('请求体', request.parameters?.body, pending),
+      field('路径参数', http.parameters?.path, pending, '无路径参数'),
+      field('查询参数', http.parameters?.query, pending, '无查询参数'),
+      field('请求体', http.parameters?.body, pending),
     );
-    this.body.replaceChildren(
-      field('请求头', request.requestHeaders, '未记录请求头', '无请求头'),
-      params,
-      ...(request.captureLevel === 'inputs'
-        ? [element('p', 'cg-note', inputsOnly)]
-        : [
-            field('响应头', end?.responseHeaders, note, '无响应头'),
-            field('返回值', end?.responseBody, note),
-          ]),
+    const requestHeaders = headerGroup('请求头', http.requestHeaders, '未记录请求头');
+    // 入口的解析参数和响应可能稍后才到达，不要重新展开用户已收起的请求头。
+    const prior = this.body.querySelector<HTMLDetailsElement>('details:first-child');
+    if (prior && requestHeaders instanceof HTMLDetailsElement) requestHeaders.open = prior.open;
+    this.body.replaceChildren(requestHeaders, params);
+    if (this.request?.captureLevel === 'inputs') {
+      this.body.append(element('p', 'cg-note', inputsOnly));
+      return;
+    }
+    if (http.status !== undefined) {
+      const dropped = http.dropped ? ` · 已省略 ${http.dropped} 次调用` : '';
+      this.body.append(element('p', 'cg-note', `HTTP ${http.status}${dropped}`));
+    }
+    this.body.append(
+      headerGroup('响应头', http.responseHeaders, note),
+      field('返回值', http.responseBody, note),
     );
   }
 }

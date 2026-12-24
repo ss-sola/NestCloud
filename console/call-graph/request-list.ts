@@ -132,16 +132,7 @@ export class RequestList {
     this.minimum = this.find('minimum');
     this.failed = this.find('failed');
     this.follow = this.find('follow');
-    const toggle = this.find('list-toggle');
-    toggle.onclick = () => {
-      this.collapsed = !this.collapsed;
-      this.find('workspace').classList.toggle('cg-collapsed', this.collapsed);
-      this.find('request-body').hidden = this.collapsed;
-      toggle.setAttribute('aria-expanded', String(!this.collapsed));
-      toggle.title = this.collapsed ? '展开请求列表' : '收起请求列表';
-      toggle.setAttribute('aria-label', toggle.title);
-      this.render(this.interrupted);
-    };
+    this.find('list-toggle').onclick = () => this.setCollapsed(!this.collapsed);
     const filter = () => {
       this.list.scrollTop = 0;
       this.render(this.interrupted);
@@ -153,6 +144,25 @@ export class RequestList {
       else if (probe.selected) this.lock(probe.selected.requestId);
     };
     this.find('arrivals').onclick = () => this.resume();
+  }
+
+  private beforeFullscreen = false;
+
+  fullscreen(expanded: boolean) {
+    if (expanded) this.beforeFullscreen = this.collapsed;
+    this.setCollapsed(expanded || this.beforeFullscreen);
+  }
+
+  private setCollapsed(collapsed: boolean) {
+    if (collapsed === this.collapsed) return;
+    this.collapsed = collapsed;
+    this.find('workspace').classList.toggle('cg-collapsed', collapsed);
+    this.find('request-body').hidden = collapsed;
+    const toggle = this.find('list-toggle');
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.title = collapsed ? '展开请求列表' : '收起请求列表';
+    toggle.setAttribute('aria-label', toggle.title);
+    this.render(this.interrupted);
   }
 
   private find<T extends HTMLElement = HTMLElement>(name: string) {

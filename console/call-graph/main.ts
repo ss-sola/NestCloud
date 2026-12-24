@@ -93,7 +93,9 @@ class CallGraphPage {
   }
 
   private fullscreen(expanded: boolean) {
+    if (this.root.hasAttribute('data-expanded') === expanded) return;
     this.root.toggleAttribute('data-expanded', expanded);
+    this.requests.fullscreen(expanded);
     const button = this.find('fullscreen');
     button.setAttribute('aria-pressed', String(expanded));
     updateText(button, expanded ? '退出全屏' : '全屏');

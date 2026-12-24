@@ -9,6 +9,8 @@ export interface GraphLayout {
   width: number;
   height: number;
   entry?: Point;
+  /** 仅影响初次定位；手动缩放和「适应窗口」不受限制。 */
+  initialZoom?: { min: number; max: number };
 }
 export interface GraphCameraOptions extends GraphLayout {
   viewport: HTMLElement;
@@ -64,7 +66,7 @@ export class GraphCamera {
     const { viewport, world, onChange, width, height, entry } = options;
     this.viewport = viewport;
     this.world = world;
-    this.layout = { width, height, entry };
+    this.layout = { width, height, entry, initialZoom: options.initialZoom };
     this.onChange = onChange;
     this.edges = new GraphEdgeMotion(world);
     viewport.classList.add('nc-graph-viewport');
@@ -184,12 +186,10 @@ export class GraphCamera {
       this.apply({ x: (clientWidth - width) / 2, y: 0, zoom: 1 });
       return;
     }
-    const fitZoom = Math.min(
-      1,
-      clientWidth / Math.max(1, width),
-      clientHeight / Math.max(1, height),
-    );
-    const zoom = this.framing === 'fit' ? fitZoom : Math.max(0.75, fitZoom);
+    const fitZoom = Math.min(clientWidth / Math.max(1, width), clientHeight / Math.max(1, height));
+    const { min, max } = this.layout.initialZoom ?? { min: 0.75, max: 1 };
+    const zoom =
+      this.framing === 'fit' ? Math.min(1, fitZoom) : Math.max(min, Math.min(max, fitZoom));
     this.apply({
       x: frameAxis(clientWidth, width, entry?.x ?? width / 2, zoom),
       y: frameAxis(clientHeight, height, entry?.y ?? height / 2, zoom),

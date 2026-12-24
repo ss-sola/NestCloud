@@ -1,6 +1,6 @@
 import { ContextService, createRedisSession } from '@nest-cloud/sdk';
 import { prepareLiveRuntime, recordLiveType } from '@nest-cloud/sdk/testing';
-import { Controller, Get, Module, Query, ValidationPipe } from '@nestjs/common';
+import { Controller, Get, Header, Module, Query, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { RequestHandler } from 'express';
 import { randomBytes } from 'node:crypto';
@@ -51,10 +51,13 @@ let gate: Promise<void>;
 @Controller('sample')
 class SampleController {
   @Get('read')
+  @Header('x-result-source', 'sample')
+  @Header('Set-Cookie', 'sid=hidden-response; HttpOnly')
   async read(@Query('tag') tag: string) {
-    return this.process(tag);
+    return this.process(tag, 'hidden-internal');
   }
-  async process(tag: string) {
+  async process(tag: string, apiKey: string) {
+    if (apiKey !== 'hidden-internal') throw new Error('业务参数不应被修改');
     if (tag === 'first') await gate;
     return { tag };
   }
@@ -184,7 +187,13 @@ it('真实 WebSocket 和 HTTP 事件流支持运行中回显、单次竞争、�
       { timeout: 5000 },
     );
     expect(single.records.some((e) => e.type === 'end')).toBe(false);
-    const second = await fetch(target + 'second');
+    const second = await fetch(target + 'second', {
+      headers: {
+        'x-region': 'west',
+        authorization: 'Bearer hidden-request',
+        cookie: 'sid=hidden-cookie',
+      },
+    });
     expect(await second.json()).toEqual({ tag: 'second' });
     await vi.waitFor(() => expect(ongoing.records.some((e) => e.type === 'end')).toBe(true), {
       timeout: 5000,
@@ -218,6 +227,16 @@ it('真实 WebSocket 和 HTTP 事件流支持运行中回显、单次竞争、�
     expect(requests[0].requestId).not.toBe(requests[1].requestId);
     const ends = ongoing.records.filter((e) => e.type === 'end');
     expect(ends.map((e) => e.requestId)).toEqual([requests[1].requestId, requests[0].requestId]);
+    expect(requests[1].requestHeaders).toMatchObject({
+      'x-region': 'west',
+      authorization: '[REDACTED]',
+      cookie: '[REDACTED]',
+    });
+    expect(ends[0].responseHeaders).toMatchObject({
+      'x-result-source': 'sample',
+      'set-cookie': '[REDACTED]',
+    });
+    expect(JSON.stringify(ongoing.records)).not.toContain('hidden-');
     expect(ends.map((e) => e.responseBody)).toEqual([{ tag: 'second' }, { tag: 'first' }]);
     for (const req of requests) {
       const events = ongoing.records.filter(
