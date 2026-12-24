@@ -1,9 +1,10 @@
+import { StaleRegistrationError } from './registry.store';
 import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ResponseUtil } from '@nest-cloud/sdk';
 import { RegistryService } from './registry.service';
 import { InstanceAvailability, InstanceAvailabilityForm } from './form/instance-availability.form';
 import { InstanceWeightForm } from './form/instance-weight.form';
-import { RegisterInstanceForm } from './form/register-instance.form';
+import { LeaseForm, RegisterInstanceForm } from './form/register-instance.form';
 import { RegistryRegistrationUtil } from './utils/registry-registration.util';
 
 @Controller('registry') // 所有路由前缀为 /registry
@@ -13,15 +14,21 @@ export class RegistryController {
   // 服务注册
   @Post('register')
   async register(@Body() instance: RegisterInstanceForm) {
-    return ResponseUtil.success(
-      await this.registry.register(RegistryRegistrationUtil.fromForm(instance)),
-    );
+    try {
+      return ResponseUtil.success(
+        await this.registry.register(RegistryRegistrationUtil.fromForm(instance)),
+      );
+    } catch (error) {
+      if (error instanceof StaleRegistrationError)
+        return ResponseUtil.success({ success: false, reason: 'stale-lease' });
+      throw error;
+    }
   }
 
   // 服务下线
   @Post('unregister/:id')
-  async unregister(@Param('id') id: string) {
-    return ResponseUtil.success(await this.registry.unregister(id));
+  async unregister(@Param('id') id: string, @Body() lease: LeaseForm) {
+    return ResponseUtil.success(await this.registry.unregister(id, lease.leaseId, lease.bootId));
   }
 
   @Post('availability')
@@ -38,8 +45,8 @@ export class RegistryController {
 
   // 心跳
   @Post('heartbeat/:id')
-  async heartbeat(@Param('id') id: string) {
-    return ResponseUtil.success(await this.registry.heartbeat(id));
+  async heartbeat(@Param('id') id: string, @Body() lease: LeaseForm) {
+    return ResponseUtil.success(await this.registry.heartbeat(id, lease.leaseId, lease.bootId));
   }
 
   // 服务发现

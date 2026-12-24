@@ -14,9 +14,14 @@ export type RegistryRegistration = Omit<
   | 'leaseId'
   | 'weight'
   | 'weightUpdatedAt'
->;
+> & { bootId: string };
+
+export type HeartbeatResult =
+  | { success: true }
+  | { success: false; reason: 'missing' | 'expired' | 'stale-lease' };
 
 export interface RegistryInstance extends ServiceInstance {
+  bootId?: string;
   /** 旧租约可能未记录连续成功次数。 */
   heartbeatSuccessStreak?: number;
   /** 控制台已暂停该实例参与服务发现，租约仍可续约。 */

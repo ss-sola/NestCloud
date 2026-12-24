@@ -9,6 +9,7 @@ import {
   REGISTRY_REDIS_RESILIENCE_OPTIONS,
 } from './registry.constants';
 import {
+  HeartbeatResult,
   RegistryAuditEvent,
   MemoryLeaseChange,
   RecoveryLease,
@@ -54,6 +55,8 @@ const EMPTY_METRICS = (): RegistryMetricSnapshot => ({
   discoverMissCount: 0,
 });
 
+export class StaleRegistrationError extends Error {}
+
 export abstract class RegistryStore {
   abstract readonly storageType: RegistryStorageType;
   protected readonly auditLimit: number;
@@ -67,10 +70,14 @@ export abstract class RegistryStore {
   }
 
   abstract register(instance: RegistryRegistration): Promise<RegistryInstance>;
-  abstract unregister(id: string): Promise<boolean>;
-  abstract setAvailability(id: string, enabled: boolean): Promise<boolean>;
+  abstract unregister(id: string, leaseId: string, bootId: string): Promise<boolean>;
+  abstract setAvailability(
+    id: string,
+    enabled: boolean,
+    onWrite?: (instance: RegistryInstance) => void,
+  ): Promise<boolean>;
   abstract setWeight(change: RegistryWeightChange): Promise<RegistryWeightResult>;
-  abstract heartbeat(id: string): Promise<{ success: boolean }>;
+  abstract heartbeat(id: string, leaseId: string, bootId: string): Promise<HeartbeatResult>;
   abstract getService(name: string, group?: string): Promise<ServiceInstance[]>;
   abstract cleanup(timeout: number): Promise<void>;
   abstract getAllInstances(): Promise<RegistryInstance[]>;
@@ -80,7 +87,9 @@ export abstract class RegistryStore {
 
   async getAll() {
     return groupInstancesByService(
-      (await this.getAllInstances()).filter((instance) => !instance.disabled),
+      (await this.getAllInstances()).filter(
+        (instance) => !!this.activeLease(instance) && !instance.disabled,
+      ),
     );
   }
 
@@ -95,7 +104,7 @@ export abstract class RegistryStore {
 
     return {
       ...buildOverview(
-        instances.filter((instance) => !instance.disabled),
+        instances.filter((instance) => !instance.disabled && instance.lastHeartbeat >= cutoff),
         metrics,
         latestAudit,
         this.storageType,
@@ -109,11 +118,28 @@ export abstract class RegistryStore {
   }
 
   async getServiceSummaries(query: RegistryServiceQuery = {}): Promise<RegistryServiceSummary[]> {
-    return buildServiceSummaries(await this.getAllInstances(), query);
+    return buildServiceSummaries(await this.getAllInstances(), query, this.heartbeatTimeout);
   }
 
   protected async getAuditCount() {
     return (await this.getAuditLogs(this.auditLimit)).length;
+  }
+
+  protected leaseFailure(
+    instance: RegistryInstance | null | undefined,
+    leaseId: string,
+    bootId: string,
+  ) {
+    if (!instance) return 'missing';
+    if ((instance.bootId ?? '') > bootId) return 'stale-lease';
+    if (instance.bootId !== bootId || instance.leaseId !== leaseId) return 'missing';
+    if (!this.activeLease(instance)) return 'expired';
+    return undefined;
+  }
+
+  protected registrationOwner(previous: RegistryInstance | null | undefined, bootId: string) {
+    if (previous?.bootId && previous.bootId > bootId) throw new StaleRegistrationError();
+    return previous?.bootId === bootId ? this.activeLease(previous) : undefined;
   }
 
   protected renewLease(instance: RegistryInstance) {
@@ -155,6 +181,7 @@ export class MemoryRegistryStore extends RegistryStore {
   onLeaseChange?: (kind: MemoryLeaseChange, instance: RegistryInstance) => void;
   readonly storageType: RegistryStorageType = 'memory';
   private readonly serviceMap = new Map<string, Map<string, RegistryInstance>>();
+  private readonly removed = new Map<string, { bootId: string; at: number }>();
   private readonly cacheMap = new Map<string, RegistryInstance>();
   private readonly auditLogs: RegistryAuditEvent[] = [];
   private readonly metrics = EMPTY_METRICS();
@@ -175,6 +202,29 @@ export class MemoryRegistryStore extends RegistryStore {
     this.serviceMap.set(copy.name, serviceInstances);
   }
 
+  rememberRegistration(updated: RegistryInstance): void {
+    const current = this.cacheMap.get(updated.id);
+    if (
+      current &&
+      ((current.bootId ?? '') > (updated.bootId ?? '') ||
+        (current.bootId === updated.bootId && current.lastHeartbeat > updated.lastHeartbeat))
+    )
+      return;
+    this.rememberInstance(updated);
+  }
+
+  rememberAvailability(updated: RegistryInstance): void {
+    const current = this.cacheMap.get(updated.id);
+    if (
+      current &&
+      current.leaseId === updated.leaseId &&
+      (current.availabilityUpdatedAt ?? 0) <= (updated.availabilityUpdatedAt ?? 0)
+    ) {
+      current.disabled = updated.disabled;
+      current.availabilityUpdatedAt = updated.availabilityUpdatedAt;
+    }
+  }
+
   rememberWeight(updated: RegistryInstance): void {
     const current = this.cacheMap.get(updated.id);
     if (!current || RegistryWeightUtil.leaseId(current) !== RegistryWeightUtil.leaseId(updated)) {
@@ -186,8 +236,15 @@ export class MemoryRegistryStore extends RegistryStore {
     }
   }
 
-  register(instance: RegistryRegistration): Promise<RegistryInstance> {
-    const current = this.activeLease(this.cacheMap.get(instance.id));
+  async register(instance: RegistryRegistration): Promise<RegistryInstance> {
+    const removed = this.removed.get(instance.id);
+    if (
+      removed &&
+      Date.now() - removed.at <= this.heartbeatTimeout &&
+      removed.bootId > instance.bootId
+    )
+      throw new StaleRegistrationError();
+    const current = this.registrationOwner(this.cacheMap.get(instance.id), instance.bootId);
     const nextInstance = {
       ...instance,
       lastHeartbeat: Date.now(),
@@ -202,15 +259,16 @@ export class MemoryRegistryStore extends RegistryStore {
     this.incrementMetric('registerCount');
     this.pushAudit(createAuditEvent('register', nextInstance, '实例已注册或更新'));
 
-    return Promise.resolve(nextInstance);
+    return nextInstance;
   }
 
-  unregister(id: string): Promise<boolean> {
+  unregister(id: string, leaseId: string, bootId: string): Promise<boolean> {
     const instance = this.cacheMap.get(id);
-    if (!instance) {
+    if (!instance || this.leaseFailure(instance, leaseId, bootId)) {
       return Promise.resolve(false);
     }
 
+    this.removed.set(id, { bootId, at: Date.now() });
     this.removeInstance(instance);
     this.onLeaseChange?.('unregister', instance);
     this.incrementMetric('unregisterCount');
@@ -220,7 +278,7 @@ export class MemoryRegistryStore extends RegistryStore {
 
   setAvailability(id: string, enabled: boolean): Promise<boolean> {
     const instance = this.cacheMap.get(id);
-    if (!instance) return Promise.resolve(false);
+    if (!instance || !this.activeLease(instance)) return Promise.resolve(false);
     instance.availabilityUpdatedAt = Math.max(
       Date.now(),
       (instance.availabilityUpdatedAt ?? 0) + 1,
@@ -244,9 +302,10 @@ export class MemoryRegistryStore extends RegistryStore {
     return Promise.resolve(instance);
   }
 
-  heartbeat(id: string): Promise<{ success: boolean }> {
+  heartbeat(id: string, leaseId: string, bootId: string): Promise<HeartbeatResult> {
     const instance = this.cacheMap.get(id);
-    if (!instance) {
+    const reason = this.leaseFailure(instance, leaseId, bootId);
+    if (!instance || reason) {
       this.incrementMetric('heartbeatFailureCount');
       this.pushAudit({
         id: createAuditId(),
@@ -254,9 +313,9 @@ export class MemoryRegistryStore extends RegistryStore {
         timestamp: new Date().toISOString(),
         serviceName: '',
         instanceId: id,
-        message: '心跳续约失败，实例不存在',
+        message: '心跳续约失败，租约不存在、已过期或已更换',
       });
-      return Promise.resolve({ success: false });
+      return Promise.resolve({ success: false, reason: reason ?? 'missing' });
     }
 
     this.renewLease(instance);
@@ -267,7 +326,8 @@ export class MemoryRegistryStore extends RegistryStore {
 
   getService(name: string, group?: string): Promise<ServiceInstance[]> {
     const instances = Array.from(this.serviceMap.get(name)?.values() ?? []).filter(
-      (instance) => !instance.disabled && (!group || instance.group === group),
+      (instance) =>
+        !!this.activeLease(instance) && !instance.disabled && (!group || instance.group === group),
     );
 
     this.incrementMetric('discoverCount');
@@ -290,6 +350,9 @@ export class MemoryRegistryStore extends RegistryStore {
 
   cleanup(timeout: number): Promise<void> {
     const now = Date.now();
+    for (const [id, removed] of this.removed) {
+      if (now - removed.at > this.heartbeatTimeout) this.removed.delete(id);
+    }
     for (const instance of this.cacheMap.values()) {
       if (now - instance.lastHeartbeat <= timeout) {
         continue;
@@ -401,10 +464,10 @@ export class RedisRegistryStore extends RegistryStore {
       const current = parseInstance(snapshot);
       if (change.kind === 'remove' || Date.now() - local.lastHeartbeat > this.heartbeatTimeout) {
         const cutoff = change.kind === 'remove' ? change.cutoff : local.lastHeartbeat;
-        if (current && RegistryWeightUtil.leaseId(current) !== RegistryWeightUtil.leaseId(local))
+        if (current && (current.bootId !== local.bootId || current.leaseId !== local.leaseId))
           return;
         if (current && current.lastHeartbeat > cutoff) return;
-        if (!(await this.rememberRemoval(local.id, snapshot, cutoff))) continue;
+        if (!(await this.rememberRemoval(local.id, snapshot, cutoff, local.bootId))) continue;
         await this.syncServiceIndex(local, false);
         if (current && current.name !== local.name) await this.syncServiceIndex(current, false);
         return;
@@ -415,32 +478,41 @@ export class RedisRegistryStore extends RegistryStore {
         (change.registeredAt ?? 0) <= removedLease(snapshot).at
       )
         return;
-      const newerLease = !current || local.lastHeartbeat >= current.lastHeartbeat;
-      const next: RegistryInstance = {
-        ...(newerLease && change.registeredAt !== undefined ? local : (current ?? local)),
-      };
-      if (newerLease) {
-        next.lastHeartbeat = local.lastHeartbeat;
-        next.heartbeatSuccessStreak = local.heartbeatSuccessStreak;
-      }
-      if (current) {
-        next.disabled = current.disabled;
-        next.availabilityUpdatedAt = current.availabilityUpdatedAt;
-        // 已失效或明确结束的旧租约，无需将共享权重传到新租约。
-        const recreated =
-          change.registeredAt !== undefined &&
-          (!this.activeLease(current) ||
-            (change.recreatedLease && change.registeredAt > current.lastHeartbeat));
-        if (!recreated) RegistryWeightUtil.restoreFromFallback(next, current, local);
-      }
-      const localTime = local.availabilityUpdatedAt ?? 0;
-      const sharedTime = current?.availabilityUpdatedAt ?? 0;
       if (
-        change.availabilityChanged &&
-        (localTime > sharedTime || (localTime === sharedTime && local.disabled))
-      ) {
-        next.disabled = local.disabled;
-        next.availabilityUpdatedAt = localTime;
+        snapshot?.startsWith(REMOVED_PREFIX) &&
+        (removedLease(snapshot).bootId ?? '') > (local.bootId ?? '')
+      )
+        return;
+      const sameLease =
+        current && current.bootId === local.bootId && current.leaseId === local.leaseId;
+      // 只有明确的新注册可以接管，旧进程的心跳时间不能决定归属。
+      if (current && !sameLease) {
+        if (change.registeredAt === undefined) return;
+        if ((local.bootId ?? '') < (current.bootId ?? '')) return;
+        if (
+          local.bootId === current.bootId &&
+          this.activeLease(current) &&
+          !(change.recreatedLease && change.registeredAt > current.lastHeartbeat)
+        )
+          return;
+      }
+      const next = { ...local };
+      if (current && sameLease) {
+        if (change.registeredAt === undefined || local.lastHeartbeat < current.lastHeartbeat)
+          Object.assign(next, current);
+        if (local.lastHeartbeat >= current.lastHeartbeat) {
+          next.lastHeartbeat = local.lastHeartbeat;
+          next.heartbeatSuccessStreak = local.heartbeatSuccessStreak;
+        }
+        RegistryWeightUtil.restoreFromFallback(next, current, local);
+        const localTime = local.availabilityUpdatedAt ?? 0;
+        const sharedTime = current.availabilityUpdatedAt ?? 0;
+        const useLocal =
+          change.availabilityChanged &&
+          (localTime > sharedTime || (localTime === sharedTime && local.disabled));
+        const availability = useLocal ? local : current;
+        next.disabled = availability.disabled;
+        next.availabilityUpdatedAt = availability.availabilityUpdatedAt;
       }
       if (!(await this.writeLease(next, snapshot))) continue;
       if (current && current.name !== next.name) await this.syncServiceIndex(current, false);
@@ -454,7 +526,12 @@ export class RedisRegistryStore extends RegistryStore {
     for (;;) {
       const snapshot = (await this.client.hGet(this.keys.instances, instance.id)) ?? null;
       const previous = parseInstance(snapshot);
-      const current = this.activeLease(previous);
+      if (
+        snapshot?.startsWith(REMOVED_PREFIX) &&
+        (removedLease(snapshot).bootId ?? '') > instance.bootId
+      )
+        throw new StaleRegistrationError();
+      const current = this.registrationOwner(previous, instance.bootId);
       const nextInstance = {
         ...instance,
         lastHeartbeat: Date.now(),
@@ -474,13 +551,13 @@ export class RedisRegistryStore extends RegistryStore {
     }
   }
 
-  async unregister(id: string) {
+  async unregister(id: string, leaseId: string, bootId: string) {
     await this.ensureReady();
     for (;;) {
       const snapshot = (await this.client.hGet(this.keys.instances, id)) ?? null;
       const instance = parseInstance(snapshot);
-      if (!instance) return false;
-      if (!(await this.rememberRemoval(id, snapshot, Date.now()))) continue;
+      if (!instance || this.leaseFailure(instance, leaseId, bootId)) return false;
+      if (!(await this.rememberRemoval(id, snapshot, Date.now(), bootId))) continue;
       await this.syncServiceIndex(instance, false);
       await this.incrementMetric('unregisterCount');
       await this.pushAudit(createAuditEvent('unregister', instance, '实例已下线'));
@@ -488,12 +565,16 @@ export class RedisRegistryStore extends RegistryStore {
     }
   }
 
-  async setAvailability(id: string, enabled: boolean) {
+  async setAvailability(
+    id: string,
+    enabled: boolean,
+    onWrite?: (instance: RegistryInstance) => void,
+  ) {
     await this.ensureReady();
     for (;;) {
       const snapshot = (await this.client.hGet(this.keys.instances, id)) ?? null;
       const instance = parseInstance(snapshot);
-      if (!instance) return false;
+      if (!instance || !this.activeLease(instance)) return false;
       const changed = Boolean(instance.disabled) === enabled;
       instance.disabled = enabled ? undefined : true;
       instance.availabilityUpdatedAt = Math.max(
@@ -501,6 +582,7 @@ export class RedisRegistryStore extends RegistryStore {
         (instance.availabilityUpdatedAt ?? 0) + 1,
       );
       if (!(await this.writeLease(instance, snapshot))) continue;
+      onWrite?.(instance);
       if (!changed) return true;
       await this.syncServiceIndex(instance, enabled);
       await this.pushAudit(createAvailabilityAudit(instance, enabled));
@@ -522,12 +604,17 @@ export class RedisRegistryStore extends RegistryStore {
     }
   }
 
-  async heartbeat(id: string) {
+  async heartbeat(id: string, leaseId: string, bootId: string): Promise<HeartbeatResult> {
     await this.ensureReady();
+    let failure: 'expired' | 'stale-lease' | 'missing';
     for (;;) {
       const snapshot = await this.client.hGet(this.keys.instances, id);
       const instance = parseInstance(snapshot ?? null);
-      if (!snapshot || !instance) break;
+      const reason = this.leaseFailure(instance, leaseId, bootId);
+      if (!snapshot || !instance || reason) {
+        failure = reason ?? 'missing';
+        break;
+      }
 
       this.renewLease(instance);
       if (await this.writeLease(instance, snapshot)) {
@@ -543,16 +630,19 @@ export class RedisRegistryStore extends RegistryStore {
       timestamp: new Date().toISOString(),
       serviceName: '',
       instanceId: id,
-      message: '心跳续约失败，实例不存在',
+      message: '心跳续约失败，租约不存在、已过期或已更换',
     });
-    return { success: false };
+    return { success: false, reason: failure };
   }
 
   async getService(name: string, group?: string) {
     // 实例哈希是租约的事实来源。旧服务索引跨槽维护，其短暂滞后不应影响服务发现。
     const instances = (await this.readInstances()).filter(
       (instance) =>
-        !instance.disabled && instance.name === name && (!group || instance.group === group),
+        !!this.activeLease(instance) &&
+        !instance.disabled &&
+        instance.name === name &&
+        (!group || instance.group === group),
     );
 
     await this.incrementMetric('discoverCount');
@@ -673,12 +763,16 @@ export class RedisRegistryStore extends RegistryStore {
     );
   }
 
-  private async rememberRemoval(id: string, snapshot: string | null, at: number) {
-    if (snapshot?.startsWith(REMOVED_PREFIX) && removedLease(snapshot).at >= at) return true;
+  private async rememberRemoval(id: string, snapshot: string | null, at: number, bootId?: string) {
+    if (
+      snapshot?.startsWith(REMOVED_PREFIX) &&
+      (removedLease(snapshot).at >= at || (removedLease(snapshot).bootId ?? '') > (bootId ?? ''))
+    )
+      return true;
     return (
       (await this.client.eval(WRITE_REGISTRY_LEASE, {
         keys: [this.keys.instances],
-        arguments: [id, snapshot ?? '', REMOVED_PREFIX + JSON.stringify({ id, at })],
+        arguments: [id, snapshot ?? '', REMOVED_PREFIX + JSON.stringify({ id, at, bootId })],
       })) === 1
     );
   }
@@ -723,6 +817,7 @@ function groupInstancesByService(instances: RegistryInstance[]) {
 function buildServiceSummaries(
   instances: RegistryInstance[],
   query: RegistryServiceQuery,
+  timeout: number,
 ): RegistryServiceSummary[] {
   const normalizedSearch = query.search?.trim().toLowerCase();
   const now = Date.now();
@@ -752,7 +847,7 @@ function buildServiceSummaries(
       weight: RegistryWeightUtil.weight(instance),
       health: RegistryHealthUtil.instanceHealth(instance, now),
     });
-    if (!instance.disabled) summary.instanceCount += 1;
+    if (!instance.disabled && now - instance.lastHeartbeat <= timeout) summary.instanceCount += 1;
     if (instance.group && !summary.groups.includes(instance.group)) {
       summary.groups.push(instance.group);
     }
@@ -767,7 +862,9 @@ function buildServiceSummaries(
   return Array.from(summaryMap.values())
     .map((summary) => ({
       ...summary,
-      ...RegistryHealthUtil.serviceHealth(summary.instances),
+      ...RegistryHealthUtil.serviceHealth(
+        summary.instances.filter((instance) => now - instance.lastHeartbeat <= timeout),
+      ),
       groups: summary.groups.sort(),
       instances: summary.instances.sort(sortInstances),
     }))
@@ -850,7 +947,7 @@ function sortInstances(
   return right.lastHeartbeat - left.lastHeartbeat;
 }
 
-function removedLease(snapshot: string): { id: string; at: number } {
+function removedLease(snapshot: string): { id: string; at: number; bootId?: string } {
   return JSON.parse(snapshot.slice(REMOVED_PREFIX.length));
 }
 

@@ -1,5 +1,10 @@
 import { Logger } from '@nestjs/common';
-import { MemoryRegistryStore, RedisRegistryStore, type RegistryStore } from './registry.store';
+import {
+  StaleRegistrationError,
+  MemoryRegistryStore,
+  RedisRegistryStore,
+  type RegistryStore,
+} from './registry.store';
 import type {
   MemoryLeaseChange,
   RecoveryLease,
@@ -50,24 +55,28 @@ export class ResilientRegistryStore implements RegistryBackend {
   register(instance: RegistryRegistration) {
     return this.run(
       (store) => store.register(instance),
-      (registered) => this.memory.rememberInstance(registered),
+      (registered) => this.memory.rememberRegistration(registered),
     );
   }
 
-  unregister(id: string) {
+  unregister(id: string, leaseId: string, bootId: string) {
     return this.run(
-      (store) => store.unregister(id),
-      async () => {
-        await this.memory.unregister(id);
+      (store) => store.unregister(id, leaseId, bootId),
+      async (removed) => {
+        if (removed) await this.memory.unregister(id, leaseId, bootId);
       },
     );
   }
 
   setAvailability(id: string, enabled: boolean) {
+    let updated: RegistryInstance | undefined;
     return this.run(
-      (store) => store.setAvailability(id, enabled),
-      async (found) => {
-        if (found) await this.memory.setAvailability(id, enabled);
+      (store) =>
+        store.setAvailability(id, enabled, (instance) => {
+          updated = instance;
+        }),
+      () => {
+        if (updated) this.memory.rememberAvailability(updated);
       },
     );
   }
@@ -81,11 +90,11 @@ export class ResilientRegistryStore implements RegistryBackend {
     );
   }
 
-  heartbeat(id: string) {
+  heartbeat(id: string, leaseId: string, bootId: string) {
     return this.run(
-      (store) => store.heartbeat(id),
-      async ({ success }) => {
-        if (success) await this.memory.heartbeat(id);
+      (store) => store.heartbeat(id, leaseId, bootId),
+      async (result) => {
+        if (result.success) await this.memory.heartbeat(id, leaseId, bootId);
       },
     );
   }
@@ -141,7 +150,8 @@ export class ResilientRegistryStore implements RegistryBackend {
           await mirror(result);
         }
         return result;
-      } catch {
+      } catch (error) {
+        if (error instanceof StaleRegistrationError) throw error;
         this.markDegraded();
       }
     } else if (this.useRedis) {

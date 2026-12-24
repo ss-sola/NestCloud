@@ -145,7 +145,12 @@ it('并发接入合并注册读取，暂停流量仍可监听，注销只清理�
   const server = createServer();
   try {
     const address = { host: '127.0.0.1', port: 4000 };
-    const entry = await registry.register({ id: 'inventory-1', name: 'inventory', ...address });
+    const entry = await registry.register({
+      bootId: 'a',
+      id: 'inventory-1',
+      name: 'inventory',
+      ...address,
+    });
     await registry.setAvailability(entry.id, false);
     const reads = await Promise.all([registry.activeInstances(), registry.activeInstances()]);
     expect(reads[0]).toBe(reads[1]);
@@ -169,7 +174,7 @@ it('并发接入合并注册读取，暂停流量仍可监听，注销只清理�
     await vi.advanceTimersByTimeAsync(LIVE_WIRE.heartbeatMs);
     expect(hub.projects().map((p) => p.id)).toEqual(['inventory']);
     expect((await monitor.snapshot()).list).toHaveLength(1);
-    await registry.unregister(entry.id);
+    await registry.unregister(entry.id, entry.leaseId!, 'a');
     await vi.advanceTimersByTimeAsync(LIVE_WIRE.heartbeatMs);
     expect(close).toHaveBeenCalledOnce();
     expect(hub.projects()).toEqual([]);

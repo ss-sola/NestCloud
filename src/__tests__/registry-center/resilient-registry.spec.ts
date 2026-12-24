@@ -3,7 +3,14 @@ import { MemoryRegistryStore, type RedisRegistryStore } from '../../registry-cen
 import { ResilientRegistryStore } from '../../registry-center/resilient-registry.store';
 import type { RecoveryLease, RegistryInstance } from '../../registry-center/registry.types';
 
-const worker = { id: '1', name: 'worker', host: '127.0.0.1', port: 3400 };
+const worker = {
+  bootId: 'a',
+  leaseId: 'l',
+  id: '1',
+  name: 'worker',
+  host: '127.0.0.1',
+  port: 3400,
+};
 
 describe('注册中心 Redis 降级和恢复', () => {
   afterEach(() => {
@@ -32,7 +39,9 @@ describe('注册中心 Redis 降级和恢复', () => {
     try {
       expect(await store.getService('worker')).toEqual([worker]);
       redis.available = false;
-      expect(await store.heartbeat(worker.id)).toEqual({ success: true });
+      expect(await store.heartbeat(worker.id, worker.leaseId, worker.bootId)).toEqual({
+        success: true,
+      });
       await store.setAvailability(worker.id, false);
       await store.register({ ...worker, id: 'local', name: 'local-only' });
       expect((await store.getAll())['local-only']).toHaveLength(1);
